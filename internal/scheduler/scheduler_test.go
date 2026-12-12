@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	_ "modernc.org/sqlite"
 
 	"github.com/Arsolitt/tabiletki_bot/internal/domain"
 	"github.com/Arsolitt/tabiletki_bot/internal/sender"
@@ -55,6 +58,7 @@ type fixture struct {
 	server *fakeapi.Server
 	clock  *testClock
 	sched  *Scheduler
+	path   string
 }
 
 type medicationSpec struct {
@@ -68,7 +72,8 @@ type medicationSpec struct {
 func newFixture(t *testing.T, start time.Time, opts Options) *fixture {
 	t.Helper()
 	ctx := context.Background()
-	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "scheduler.db"))
+	path := filepath.Join(t.TempDir(), "scheduler.db")
+	store, err := storage.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -92,7 +97,13 @@ func newFixture(t *testing.T, start time.Time, opts Options) *fixture {
 		},
 	}, logger)
 
-	return &fixture{store: store, server: server, clock: clock, sched: New(store, snd, opts, logger)}
+	return &fixture{
+		store:  store,
+		server: server,
+		clock:  clock,
+		sched:  New(store, snd, opts, logger),
+		path:   path,
+	}
 }
 
 func (f *fixture) runOnce(t *testing.T, at time.Time) {
@@ -166,6 +177,57 @@ func (f *fixture) intakeOf(t *testing.T, medID int64) domain.Intake {
 	}
 
 	return in
+}
+
+func (f *fixture) countRows(t *testing.T, query string) int {
+	t.Helper()
+	db := f.openDB(t)
+	defer func() { _ = db.Close() }()
+
+	var count int
+	if err := db.QueryRowContext(context.Background(), query).Scan(&count); err != nil {
+		t.Fatalf("count rows: %v", err)
+	}
+
+	return count
+}
+
+func (f *fixture) reminderStatuses(t *testing.T, intakeID int64) []string {
+	t.Helper()
+	db := f.openDB(t)
+	defer func() { _ = db.Close() }()
+
+	rows, err := db.QueryContext(context.Background(),
+		"SELECT status FROM reminders WHERE intake_id = ? ORDER BY fire_at", intakeID)
+	if err != nil {
+		t.Fatalf("query reminder statuses: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var statuses []string
+	for rows.Next() {
+		var status string
+		if err := rows.Scan(&status); err != nil {
+			t.Fatalf("scan reminder status: %v", err)
+		}
+		statuses = append(statuses, status)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read reminder statuses: %v", err)
+	}
+
+	return statuses
+}
+
+func (f *fixture) openDB(t *testing.T) *sql.DB {
+	t.Helper()
+
+	db, err := sql.Open("sqlite", f.path+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatalf("open raw database: %v", err)
+	}
+
+	return db
 }
 
 func utc(day, hour, minute int) time.Time {
@@ -452,6 +514,88 @@ func TestCatchUpMaterializesNewSchedule(t *testing.T) {
 
 	late.runFull(t, utc(historyDay, 6, 10))
 	assertSends(t, late.server, 0)
+}
+
+func TestMissedTransitionRunsBeforeDelivery(t *testing.T) {
+	f := newFixture(t, utc(historyDay, 5, 44), Options{})
+	f.addUser(t, moscowZone)
+	medID := f.addMedication(t, medicationSpec{name: "Аторвастатин", clocks: []domain.LocalTime{morning()}})
+
+	f.runOnce(t, utc(historyDay, 5, 44))
+	f.runOnce(t, utc(historyDay, 5, 45))
+	assertSends(t, f.server, 1)
+
+	f.runOnce(t, utc(historyDay, 7, 0))
+
+	assertSends(t, f.server, 1)
+
+	intake := f.intakeOf(t, medID)
+	requireEqual(t, intake.Status, domain.IntakeMissed)
+	requireTexts(t, f.reminderStatuses(t, intake.ID), []string{
+		string(domain.ReminderSent),
+		string(domain.ReminderCancelled),
+		string(domain.ReminderCancelled),
+		string(domain.ReminderCancelled),
+	})
+}
+
+func TestBlockedUserGetsNoNewSchedule(t *testing.T) {
+	f := newFixture(t, utc(historyDay, 5, 44), Options{})
+	f.addUser(t, moscowZone)
+	f.addMedication(t, medicationSpec{name: "Аторвастатин", clocks: []domain.LocalTime{morning()}})
+	f.server.FailNext(fakeapi.ScriptedError{
+		Method:      "sendMessage",
+		Description: "Forbidden: bot was blocked by the user",
+		Code:        403,
+	})
+
+	f.runOnce(t, utc(historyDay, 5, 45))
+	f.runFull(t, utc(historyDay, 6, 10))
+
+	requireEqual(t, f.countRows(t, "SELECT COUNT(*) FROM intakes"), 0)
+	requireEqual(t, f.countRows(t, "SELECT COUNT(*) FROM reminders"), 0)
+}
+
+func TestLateDeliverySkipsElapsedRepeats(t *testing.T) {
+	f := newFixture(t, utc(historyDay, 5, 44), Options{})
+	f.addUser(t, moscowZone)
+	f.addMedication(t, medicationSpec{name: "Аторвастатин", clocks: []domain.LocalTime{morning()}})
+
+	f.runOnce(t, utc(historyDay, 5, 44))
+
+	f.runOnce(t, utc(historyDay, 6, 20))
+	texts := sentTexts(f.server)
+	requireEqual(t, len(texts), 1)
+	requireEqual(t, texts[0], "⏳ Просрочено на 20 минут, приём был в 09:00\n• Аторвастатин")
+
+	f.runOnce(t, utc(historyDay, 6, 25))
+	assertSends(t, f.server, 1)
+
+	f.runOnce(t, utc(historyDay, 6, 30))
+	texts = sentTexts(f.server)
+	requireEqual(t, len(texts), 2)
+	requireEqual(t, texts[1], "⏰ Пора принимать (09:00)\n• Аторвастатин")
+}
+
+func TestBlockedChatSkipsItsRemainingChunks(t *testing.T) {
+	f := newFixture(t, utc(historyDay, 5, 44), Options{})
+	f.addUser(t, moscowZone)
+	f.addMedication(t, medicationSpec{name: "Альфа", clocks: []domain.LocalTime{morning()}})
+	f.addMedication(t, medicationSpec{
+		name:   "Бета",
+		clocks: []domain.LocalTime{{Hour: 9, Minute: 15}},
+		leads:  []int{30},
+	})
+	f.server.FailNext(fakeapi.ScriptedError{
+		Method:      "sendMessage",
+		Description: "Forbidden: bot was blocked by the user",
+		Code:        403,
+	})
+
+	f.runOnce(t, utc(historyDay, 5, 44))
+	f.runOnce(t, utc(historyDay, 5, 45))
+
+	assertSends(t, f.server, 1)
 }
 
 func TestBlockedUserCollectionStopsAndResumes(t *testing.T) {
