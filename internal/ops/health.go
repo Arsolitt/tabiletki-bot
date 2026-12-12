@@ -69,6 +69,10 @@ func (s *HealthServer) Run(ctx context.Context) error {
 
 	listener, err := listenConfig.Listen(ctx, "tcp", s.Addr())
 	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return nil
+		}
+
 		return fmt.Errorf("listen: %w", err)
 	}
 

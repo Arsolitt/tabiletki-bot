@@ -21,6 +21,7 @@ const (
 	testRequestTimeout = 5 * time.Second
 	testBindWait       = 2 * time.Second
 	listenZero         = "127.0.0.1:0"
+	listenByName       = "localhost:0"
 )
 
 type healthBody struct {
@@ -317,6 +318,18 @@ func TestHealthServerRunReturnsBindError(t *testing.T) {
 
 	if err := <-done; err != nil {
 		t.Fatalf("first Run: %v", err)
+	}
+}
+
+func TestHealthServerRunReturnsNilWhenCancelledBeforeBind(t *testing.T) {
+	now := time.Date(2026, time.December, 1, 9, 0, 0, 0, time.UTC)
+	srv := ops.NewHealthServer(listenByName, healthyDeps(now), newTestLogger(t))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if err := srv.Run(ctx); err != nil {
+		t.Fatalf("Run: %v", err)
 	}
 }
 

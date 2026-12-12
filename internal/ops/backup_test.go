@@ -1,8 +1,10 @@
 package ops_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -138,6 +140,57 @@ func TestBackupRunnerStopsOnCancelledContext(t *testing.T) {
 
 	if got := calls.Load(); got != 0 {
 		t.Fatalf("snapshots taken after cancellation: %d", got)
+	}
+}
+
+func TestBackupRunnerHidesCancelledSnapshotError(t *testing.T) {
+	var (
+		buf   bytes.Buffer
+		calls atomic.Int64
+	)
+
+	logger, err := ops.NewLogger(&buf, "error")
+	if err != nil {
+		t.Fatalf("NewLogger: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	runner, err := ops.NewBackupRunner(backupInterval, func(context.Context) error {
+		if calls.Add(1) == 1 {
+			return errors.New("snapshot failed")
+		}
+
+		cancel()
+
+		return ctx.Err()
+	}, logger)
+	if err != nil {
+		t.Fatalf("NewBackupRunner: %v", err)
+	}
+
+	done := make(chan error, 1)
+
+	go func() {
+		done <- runner.Run(ctx)
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+	case <-time.After(backupDeadline):
+		t.Fatal("Run did not return after the context was cancelled")
+	}
+
+	records := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(records) != 1 || !strings.Contains(records[0], "snapshot failed") {
+		t.Fatalf("log records = %q, want only the live run failure", records)
+	}
+	if strings.Contains(records[0], context.Canceled.Error()) {
+		t.Fatalf("log record %q carries the shutdown error", records[0])
 	}
 }
 

@@ -46,7 +46,14 @@ func (r *BackupRunner) Run(ctx context.Context) error {
 }
 
 func (r *BackupRunner) take(ctx context.Context) {
-	if err := r.snapshot(ctx); err != nil {
-		r.logger.ErrorContext(ctx, "database snapshot failed", "error", err)
+	err := r.snapshot(ctx)
+	if err == nil {
+		return
 	}
+
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return
+	}
+
+	r.logger.ErrorContext(ctx, "database snapshot failed", "error", err)
 }
