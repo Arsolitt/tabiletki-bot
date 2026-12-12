@@ -689,6 +689,48 @@ func TestFailedSendIsRetriedOnNextTick(t *testing.T) {
 	requireEqual(t, sentTexts(f.server)[0], "💊 Приём в 09:00 (через 14 минут)\n• Аторвастатин")
 }
 
+func TestFailedTickKeepsLastTickAndReplaysWindow(t *testing.T) {
+	ctx := context.Background()
+	first := utc(historyDay, 5, 44)
+	second := utc(historyDay, 5, 50)
+	f := newFixture(t, first, Options{})
+	f.addUser(t, moscowZone)
+
+	f.runOnce(t, first)
+
+	// The medication is added after the first tick so its reminder can only be
+	// scheduled by a tick whose window still starts at the first tick.
+	f.addMedication(t, medicationSpec{name: "Аторвастатин", clocks: []domain.LocalTime{morning()}})
+
+	f.clock.Set(second)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := f.sched.RunOnce(canceled); err == nil {
+		t.Fatal("canceled tick returned no error")
+	}
+
+	stored, err := f.store.LastTickAt(ctx)
+	if err != nil {
+		t.Fatalf("load last tick after failed tick: %v", err)
+	}
+	if !stored.Equal(first) {
+		t.Fatalf("last tick after failed tick: got %s, want %s", stored, first)
+	}
+
+	f.runOnce(t, second)
+
+	assertSends(t, f.server, 1)
+	requireEqual(t, sentTexts(f.server)[0], "💊 Приём в 09:00 (через 10 минут)\n• Аторвастатин")
+
+	stored, err = f.store.LastTickAt(ctx)
+	if err != nil {
+		t.Fatalf("load last tick after replay: %v", err)
+	}
+	if !stored.Equal(second) {
+		t.Fatalf("last tick after replay: got %s, want %s", stored, second)
+	}
+}
+
 func TestTriggerRunsCatchUpTick(t *testing.T) {
 	f := newFixture(t, utc(historyDay, 5, 44), Options{TickInterval: time.Hour})
 	f.addUser(t, moscowZone)
