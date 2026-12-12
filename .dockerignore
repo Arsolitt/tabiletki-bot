@@ -4,8 +4,9 @@
 bin
 dist
 specs
-*.db
-*.db-*
+**/*.db
+**/*.db-*
+data
 .env
 .env.*
 .idea

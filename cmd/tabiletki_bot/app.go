@@ -26,6 +26,7 @@ import (
 const (
 	defaultBackupInterval = 24 * time.Hour
 	handlerStopTimeout    = 10 * time.Second
+	telegramHTTPTimeout   = 60 * time.Second
 	tickAgeFactor         = 3
 	serviceCount          = 3
 
@@ -74,9 +75,14 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger, opts Optio
 		return nil, err
 	}
 
-	now := clockOr(opts.Scheduler.Clock)
+	schedOpts := opts.Scheduler
+	if schedOpts.TickInterval <= 0 {
+		schedOpts.TickInterval = cfg.SchedulerTick
+	}
+
+	now := clockOr(schedOpts.Clock)
 	snd := newSender(store, telegram, opts.senderOptions, now, logger)
-	sched := scheduler.New(store, snd, opts.Scheduler, logger)
+	sched := scheduler.New(store, snd, schedOpts, logger)
 
 	app := &App{
 		store:     store,
@@ -221,7 +227,10 @@ func (a *App) runServices(ctx context.Context) error {
 }
 
 func newTelegramBot(cfg config.Config) (*telego.Bot, error) {
-	options := []telego.BotOption{telego.WithDiscardLogger()}
+	options := []telego.BotOption{
+		telego.WithDiscardLogger(),
+		telego.WithHTTPClient(&http.Client{Timeout: telegramHTTPTimeout}),
+	}
 	if cfg.TelegramAPIURL != "" {
 		options = append(options, telego.WithAPIServer(cfg.TelegramAPIURL))
 	}
