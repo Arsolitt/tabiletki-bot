@@ -17,6 +17,9 @@ const (
 	mwPageSize      = 8
 	mwLegacyPage    = 0
 	mwListExtraRows = 2
+
+	// mwButtonLimit is Telegram's cap on inline keyboard button text in UTF-16 code units.
+	mwButtonLimit = 64
 )
 
 func (b *Bot) mwListCommand(ctx context.Context, msg telego.Message) error {
@@ -81,13 +84,9 @@ func (b *Bot) mwListScreen(
 		return "", nil, false, err
 	}
 
-	items := make([]domain.Medication, 0, len(active)+len(paused))
-	items = append(items, active...)
-	items = append(items, paused...)
-
 	archiveRow := [][]domain.Button{{{Text: texts.Archive, CallbackData: messages.CBMedArchive(mwLegacyPage)}}}
 
-	if len(items) == 0 {
+	if len(active) == 0 && len(paused) == 0 {
 		archived, err := b.store.ListMedications(
 			ctx, chatID, domain.MedStatusCancelled, domain.MedStatusFinished,
 		)
@@ -102,34 +101,75 @@ func (b *Bot) mwListScreen(
 		return texts.ListTitle, archiveRow, false, nil
 	}
 
-	page = mwClampPage(page, mwPageCount(len(items)))
-	start := page * mwPageSize
-	end := min(start+mwPageSize, len(items))
-	slice := items[start:end]
-
-	rows := make([][]domain.Button, 0, len(slice)+mwListExtraRows)
-	pausedOnPage := false
-
-	for _, med := range slice {
-		rows = append(rows, []domain.Button{{
-			Text:         med.Name,
-			CallbackData: messages.CBMedCard(med.ID),
-		}})
-		pausedOnPage = pausedOnPage || med.Status == domain.MedStatusPaused
-	}
-
-	rows = append(rows, mwPagingRows(page, mwPageCount(len(items)), messages.CBMedList)...)
+	text, rows := mwListRows(active, paused, page)
 	rows = append(rows, []domain.Button{{
 		Text:         texts.Archive,
 		CallbackData: messages.CBMedArchive(mwLegacyPage),
 	}})
 
-	text := texts.ListTitle
-	if pausedOnPage {
-		text = strings.Join([]string{texts.ListTitle, texts.ListPaused}, blockSeparator)
+	return text, rows, false, nil
+}
+
+// mwListRows keeps active and paused medications on pages of their own once the
+// list needs pagination, so the ListPaused heading never sits above active
+// buttons. A list that fits on one page keeps the two sections together.
+func mwListRows(active, paused []domain.Medication, page int) (string, [][]domain.Button) {
+	texts := messages.WizardRU()
+	total := len(active) + len(paused)
+
+	if total <= mwPageSize {
+		rows := mwMedicationRows(active)
+		rows = append(rows, mwMedicationRows(paused)...)
+
+		text := texts.ListTitle
+		if len(paused) > 0 {
+			text = strings.Join([]string{text, texts.ListPaused}, blockSeparator)
+		}
+
+		return text, rows
 	}
 
-	return text, rows, false, nil
+	activePages := mwPageCount(len(active))
+	pages := activePages + mwPageCount(len(paused))
+	page = mwClampPage(page, pages)
+
+	items, heading, offset := active, texts.ListTitle, page*mwPageSize
+	if page >= activePages {
+		items = paused
+		heading = texts.ListPaused
+		offset = (page - activePages) * mwPageSize
+	}
+
+	end := min(offset+mwPageSize, len(items))
+	rows := mwMedicationRows(items[offset:end])
+	rows = append(rows, mwPagingRows(page, pages, messages.CBMedList)...)
+
+	return heading, rows
+}
+
+func mwMedicationRows(meds []domain.Medication) [][]domain.Button {
+	rows := make([][]domain.Button, 0, len(meds))
+
+	for _, med := range meds {
+		rows = append(rows, []domain.Button{{
+			Text:         mwButtonLabel(med.Name),
+			CallbackData: messages.CBMedCard(med.ID),
+		}})
+	}
+
+	return rows
+}
+
+func mwButtonLabel(text string) string {
+	width := 0
+	for index, r := range text {
+		width += utf16Width(r)
+		if width > mwButtonLimit {
+			return text[:index]
+		}
+	}
+
+	return text
 }
 
 func (b *Bot) mwArchiveScreen(ctx context.Context, chatID int64, page int) (string, [][]domain.Button, error) {
@@ -159,7 +199,7 @@ func (b *Bot) mwArchiveScreen(ctx context.Context, chatID int64, page int) (stri
 
 	for _, med := range archived[start:end] {
 		rows = append(rows, []domain.Button{{
-			Text:         texts.ArchiveLabel(med),
+			Text:         mwButtonLabel(texts.ArchiveLabel(med)),
 			CallbackData: messages.CBMedCard(med.ID),
 		}})
 	}
@@ -383,6 +423,8 @@ func (b *Bot) mwChangeStatus(
 		return err
 	}
 
+	b.trigger()
+
 	lead, err := b.mwLead(ctx, chatID)
 	if err != nil {
 		return err
@@ -392,8 +434,6 @@ func (b *Bot) mwChangeStatus(
 	if err := b.edit(ctx, chatID, messageID, text, rows); err != nil {
 		return err
 	}
-
-	b.trigger()
 
 	return b.toast(ctx, q.ID, mwStatusToast(to))
 }

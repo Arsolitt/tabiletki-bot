@@ -84,6 +84,30 @@ func TestNonPrivateChatIgnored(t *testing.T) {
 	}
 }
 
+func TestMessageFromNewChatStartsOnboarding(t *testing.T) {
+	tb := newTestBot(t)
+	ctx := context.Background()
+	chat := int64(3001)
+
+	if _, err := tb.Store.GetUser(ctx, chat); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("user before the first message = %v, want not found", err)
+	}
+
+	tb.Do(tb.Say(chat, "привет"))
+
+	if got := userOf(t, tb, chat).ChatID; got != chat {
+		t.Fatalf("touch created user %d, want %d", got, chat)
+	}
+
+	if state := dialogOf(t, tb, chat); state != domain.DialogOnboardTZ {
+		t.Fatalf("dialog state = %q, want %q", state, domain.DialogOnboardTZ)
+	}
+
+	if sent := lastSent(t, tb); sent.Text != messages.CoreRU().OnboardIntro {
+		t.Fatalf("answer = %q, want the onboarding intro", sent.Text)
+	}
+}
+
 func TestBlockedUserIsRestored(t *testing.T) {
 	tb := newTestBot(t)
 	ctx := context.Background()

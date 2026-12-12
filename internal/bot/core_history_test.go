@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/Arsolitt/tabiletki_bot/internal/domain"
@@ -90,6 +91,64 @@ func TestSplitMessageCutsOverlongLine(t *testing.T) {
 			utf8.RuneCountInString(line),
 		)
 	}
+}
+
+func TestSplitMessageCountsUTF16Units(t *testing.T) {
+	emoji := "😀"
+
+	exact := strings.Repeat(emoji, historyMessageLimit/2)
+	if units := testUTF16Units(exact); units != historyMessageLimit {
+		t.Fatalf(
+			"test line of %d emoji has %d UTF-16 code units, want %d",
+			historyMessageLimit/2, units, historyMessageLimit,
+		)
+	}
+
+	if parts := splitMessage(exact); len(parts) != 1 || parts[0] != exact {
+		t.Fatalf("split of a line of exactly %d UTF-16 code units = %q, want it whole", historyMessageLimit, parts)
+	}
+
+	over := exact + emoji
+	parts := splitMessage(over)
+	if len(parts) != 2 {
+		t.Fatalf("split of a line of %d UTF-16 code units into %d parts, want 2", testUTF16Units(over), len(parts))
+	}
+
+	if units := testUTF16Units(parts[0]); units != historyMessageLimit {
+		t.Fatalf("first part of %d UTF-16 code units, want %d", units, historyMessageLimit)
+	}
+
+	if parts[1] != emoji {
+		t.Fatalf("second part = %q, want the emoji that crossed the boundary", parts[1])
+	}
+
+	if joined := strings.Join(parts, ""); joined != over {
+		t.Fatalf("parts join into %d UTF-16 code units, want %d", testUTF16Units(joined), testUTF16Units(over))
+	}
+
+	line := strings.Repeat(emoji, historyMessageLimit/4)
+	text := strings.Join([]string{line, line}, lineSeparator)
+	parts = splitMessage(text)
+
+	if len(parts) != 2 {
+		t.Fatalf("split of two %d-unit emoji lines into %d parts, want 2",
+			testUTF16Units(line), len(parts))
+	}
+
+	for _, part := range parts {
+		if units := testUTF16Units(part); units > historyMessageLimit {
+			t.Fatalf("part of %d UTF-16 code units exceeds the limit of %d", units, historyMessageLimit)
+		}
+	}
+
+	if joined := strings.Join(parts, lineSeparator); joined != text {
+		t.Fatalf("split of %d UTF-16 code units joins into %d, want the original text",
+			testUTF16Units(text), testUTF16Units(joined))
+	}
+}
+
+func testUTF16Units(text string) int {
+	return len(utf16.Encode([]rune(text)))
 }
 
 func TestHistorySentInParts(t *testing.T) {

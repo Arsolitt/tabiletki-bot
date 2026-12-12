@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -11,16 +12,18 @@ import (
 	"github.com/Arsolitt/tabiletki_bot/internal/domain"
 	"github.com/Arsolitt/tabiletki_bot/internal/messages"
 	"github.com/Arsolitt/tabiletki_bot/internal/storage"
+	"github.com/Arsolitt/tabiletki_bot/internal/testutil/fakeapi"
 )
 
 const (
-	mwFirstPageSize  = 8
-	mwPagesMedCount  = 9
-	mwCardMessageID  = 7
-	mwActionMsgID    = 8
-	mwResumeCardID   = 9
-	mwReminderMsgID  = 777
-	mwReminderLeadID = 1
+	mwFirstPageSize   = 8
+	mwPagesMedCount   = 9
+	mwCardMessageID   = 7
+	mwActionMsgID     = 8
+	mwResumeCardID    = 9
+	mwReminderMsgID   = 777
+	mwReminderLeadID  = 1
+	mwButtonTextLimit = 64
 )
 
 func mwCards(rows [][]domain.Button) []string {
@@ -138,6 +141,145 @@ func TestMedListPaging(t *testing.T) {
 
 	if !mwHasButton(edit.Inline, messages.CBMedList(1)) {
 		t.Fatal("back page has no next button")
+	}
+}
+
+func TestMedListSeparatesPausedPages(t *testing.T) {
+	tb := mwNewBot(t)
+	texts := messages.WizardRU()
+	longName := strings.Repeat("😀", 32) + strings.Repeat("я", 32)
+
+	if runes := len([]rune(longName)); runes != mwButtonTextLimit {
+		t.Fatalf("long test name has %d runes, want %d", runes, mwButtonTextLimit)
+	}
+
+	active := make([]domain.Medication, 0, 6)
+	for index := range 5 {
+		active = append(active, mwSeed(t, tb, fmt.Sprintf("A%02d", index), domain.MedStatusActive))
+	}
+
+	longActive := mwSeed(t, tb, longName, domain.MedStatusActive)
+	active = append(active, longActive)
+
+	paused := make([]domain.Medication, 0, 5)
+	for index := range 5 {
+		paused = append(paused, mwSeed(t, tb, fmt.Sprintf("P%02d", index), domain.MedStatusPaused))
+	}
+
+	archived := mwSeed(t, tb, longName, domain.MedStatusCancelled)
+
+	tb.Do(tb.Cmd(tb.ChatID, "/list"))
+
+	sent := mwLastSent(t, tb)
+	if sent.Text != texts.ListTitle {
+		t.Fatalf("first page text = %q, want %q", sent.Text, texts.ListTitle)
+	}
+
+	if strings.Contains(sent.Text, texts.ListPaused) {
+		t.Fatalf("first page glues %q above active buttons", texts.ListPaused)
+	}
+
+	cards := mwCards(sent.Inline)
+	if len(cards) != len(active) {
+		t.Fatalf("first page buttons = %v, want %d active cards", cards, len(active))
+	}
+
+	for _, rows := range sent.Inline {
+		for _, button := range rows {
+			mwRequireButtonText(t, button.Text)
+		}
+	}
+
+	longLabel := mwButtonText(t, sent.Inline, messages.CBMedCard(longActive.ID))
+	if longLabel == longName {
+		t.Fatalf("active label %q keeps all %d UTF-16 code units", longLabel, testUTF16Units(longName))
+	}
+
+	if !strings.HasPrefix(longName, longLabel) {
+		t.Fatalf("active label %q is not a prefix of %q", longLabel, longName)
+	}
+
+	if !mwHasButton(sent.Inline, messages.CBMedList(1)) {
+		t.Fatal("first page has no next button")
+	}
+
+	mwTap(t, tb, messages.CBMedList(1))
+
+	edit := mwLastEdit(t, tb)
+	if edit.Text != texts.ListPaused {
+		t.Fatalf("second page text = %q, want %q", edit.Text, texts.ListPaused)
+	}
+
+	if got := mwCards(edit.Inline); len(got) != len(paused) {
+		t.Fatalf("second page buttons = %v, want %d paused cards", got, len(paused))
+	}
+
+	for index, med := range paused {
+		if got := mwCards(edit.Inline)[index]; got != messages.CBMedCard(med.ID) {
+			t.Fatalf("paused button %d = %q, want %q", index, got, messages.CBMedCard(med.ID))
+		}
+	}
+
+	if !mwHasButton(edit.Inline, messages.CBMedList(0)) {
+		t.Fatal("second page has no previous button")
+	}
+
+	if mwHasButton(edit.Inline, messages.CBMedList(2)) {
+		t.Fatal("second page has a next button")
+	}
+
+	mwTap(t, tb, messages.CBMedArchive(0))
+
+	edit = mwLastEdit(t, tb)
+	if edit.Text != texts.ArchiveTitle {
+		t.Fatalf("archive text = %q, want %q", edit.Text, texts.ArchiveTitle)
+	}
+
+	fullLabel := fmt.Sprintf(texts.ArchivedCancelledFmt, longName)
+	archiveLabel := mwButtonText(t, edit.Inline, messages.CBMedCard(archived.ID))
+	mwRequireButtonText(t, archiveLabel)
+
+	if archiveLabel == fullLabel {
+		t.Fatalf("archive label %q keeps all %d UTF-16 code units", archiveLabel, testUTF16Units(fullLabel))
+	}
+
+	if !strings.HasPrefix(fullLabel, archiveLabel) {
+		t.Fatalf("archive label %q is not a prefix of %q", archiveLabel, fullLabel)
+	}
+}
+
+func mwRequireButtonText(t *testing.T, label string) {
+	t.Helper()
+
+	if units := testUTF16Units(label); units > mwButtonTextLimit {
+		t.Fatalf("button label %q has %d UTF-16 code units, want at most %d", label, units, mwButtonTextLimit)
+	}
+}
+
+func TestMedUnpauseTriggersWhenCardEditFails(t *testing.T) {
+	tb := mwNewBot(t)
+	med := mwSeed(t, tb, mwMedName, domain.MedStatusPaused)
+
+	tb.Fake.FailNext(fakeapi.ScriptedError{
+		Method:      methodEditMessage,
+		Code:        http.StatusBadRequest,
+		Description: "Bad Request: broken edit",
+	})
+
+	err := tb.Dispatch(
+		context.Background(),
+		tb.Press(tb.ChatID, mwActionMsgID, messages.CBMedUnpause(med.ID)),
+	)
+	if err == nil {
+		t.Fatal("unpause with a failing card edit succeeded")
+	}
+
+	if stored := tb.Med(med.ID); stored.Status != domain.MedStatusActive {
+		t.Fatalf("status = %q, want active", stored.Status)
+	}
+
+	if triggers := tb.Triggers(); triggers != 1 {
+		t.Fatalf("triggers = %d, want 1 despite the failed card edit", triggers)
 	}
 }
 
