@@ -32,14 +32,14 @@ const (
 	intkMessageIDsByMedication = `SELECT DISTINCT rm.id FROM reminder_message_items rmi ` +
 		`JOIN reminder_messages rm ON rm.id = rmi.message_id ` +
 		`JOIN intakes i ON i.id = rmi.intake_id ` +
-		`WHERE i.medication_id = ? AND i.status IN (?, ?) AND i.scheduled_at > ? ` +
+		`WHERE i.medication_id = ? AND i.chat_id = ? AND i.status IN (?, ?) AND i.scheduled_at > ? ` +
 		`AND rm.telegram_message_id <> 0 ORDER BY rm.id`
 	intkMessageIDsByUser = `SELECT DISTINCT rm.id FROM reminder_message_items rmi ` +
 		`JOIN reminder_messages rm ON rm.id = rmi.message_id ` +
 		`JOIN intakes i ON i.id = rmi.intake_id ` +
 		`WHERE i.chat_id = ? AND i.status IN (?, ?) AND i.scheduled_at > ? ` +
 		`AND rm.telegram_message_id <> 0 ORDER BY rm.id`
-	intkDeleteByMedication = `DELETE FROM intakes WHERE medication_id = ? AND ` + intkFutureOpen
+	intkDeleteByMedication = `DELETE FROM intakes WHERE medication_id = ? AND chat_id = ? AND ` + intkFutureOpen
 	intkDeleteByUser       = `DELETE FROM intakes WHERE chat_id = ? AND ` + intkFutureOpen
 
 	intkOpenOrFuture = `SELECT COUNT(*) FROM intakes WHERE medication_id = ? AND ` +
@@ -174,14 +174,16 @@ func (s *Store) MarkOverdueIntakesMissed(ctx context.Context, now time.Time) (in
 
 func (s *Store) ResetFutureScheduleByMedication(
 	ctx context.Context,
-	medID int64,
+	chatID, medID int64,
 	now time.Time,
 ) ([]int64, error) {
-	return s.intkResetFuture(ctx, medID, now, intkMessageIDsByMedication, intkDeleteByMedication)
+	scope := []any{medID, chatID}
+
+	return s.intkResetFuture(ctx, now, intkMessageIDsByMedication, scope, intkDeleteByMedication, scope)
 }
 
 func (s *Store) ResetFutureScheduleByUser(ctx context.Context, chatID int64, now time.Time) ([]int64, error) {
-	return s.intkResetFuture(ctx, chatID, now, intkMessageIDsByUser, intkDeleteByUser)
+	return s.intkResetFuture(ctx, now, intkMessageIDsByUser, []any{chatID}, intkDeleteByUser, []any{chatID})
 }
 
 func (s *Store) HasOpenOrFutureIntakes(ctx context.Context, medID int64, now time.Time) (bool, error) {
@@ -294,9 +296,11 @@ func (s *Store) intkCloseIntake(
 
 func (s *Store) intkResetFuture(
 	ctx context.Context,
-	scopeID int64,
 	now time.Time,
-	messageQuery, deleteQuery string,
+	messageQuery string,
+	messageScope []any,
+	deleteQuery string,
+	deleteScope []any,
 ) ([]int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -304,13 +308,11 @@ func (s *Store) intkResetFuture(
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	messages, err := intkMessageIDs(ctx, tx, messageQuery, scopeID,
-		string(domain.IntakePending), string(domain.IntakeNotified), fmtTime(now))
+	messages, err := intkMessageIDs(ctx, tx, messageQuery, intkResetArgs(messageScope, now)...)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, deleteQuery, scopeID,
-		string(domain.IntakePending), string(domain.IntakeNotified), fmtTime(now)); err != nil {
+	if _, err := tx.ExecContext(ctx, deleteQuery, intkResetArgs(deleteScope, now)...); err != nil {
 		return nil, fmt.Errorf("delete future intakes: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -318,6 +320,14 @@ func (s *Store) intkResetFuture(
 	}
 
 	return messages, nil
+}
+
+func intkResetArgs(scope []any, now time.Time) []any {
+	tail := []any{string(domain.IntakePending), string(domain.IntakeNotified), fmtTime(now)}
+	args := make([]any, 0, len(scope)+len(tail))
+	args = append(args, scope...)
+
+	return append(args, tail...)
 }
 
 func intkMessageIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]int64, error) {

@@ -467,7 +467,7 @@ func TestResetFutureScheduleByMedication(t *testing.T) {
 	intkSeedReminder(t, store, futurePending.ID, domain.ReminderFinal, domain.ReminderScheduled)
 	intkSeedReminder(t, store, futureNotified.ID, domain.ReminderFinal, domain.ReminderScheduled)
 
-	messages, err := store.ResetFutureScheduleByMedication(context.Background(), medID, now)
+	messages, err := store.ResetFutureScheduleByMedication(context.Background(), testChatID, medID, now)
 	if err != nil {
 		t.Fatalf("reset future schedule: %v", err)
 	}
@@ -497,6 +497,25 @@ func TestResetFutureScheduleByMedication(t *testing.T) {
 	}
 	if got := countRows(t, store, "SELECT COUNT(*) FROM reminder_messages WHERE id = ?", sentMessage); got != 1 {
 		t.Fatalf("sent message row was deleted")
+	}
+}
+
+func TestResetFutureScheduleByMedicationStaysInTheChat(t *testing.T) {
+	store := newTestStore(t)
+	seedUser(t, store, testChatID)
+	medID := seedMedication(t, store, testChatID, seedClockMorning)
+	now := intkAt(12, 12)
+	future := intkEnsure(t, store, medID, intkDate(13), intkClock(9, 0), intkAt(13, 9))
+
+	messages, err := store.ResetFutureScheduleByMedication(context.Background(), otherChatID, medID, now)
+	if err != nil {
+		t.Fatalf("reset the schedule of another chat: %v", err)
+	}
+	if len(messages) != 0 {
+		t.Fatalf("messages to redraw for another chat = %v, want none", messages)
+	}
+	if got := countRows(t, store, "SELECT COUNT(*) FROM intakes WHERE id = ?", future.ID); got != 1 {
+		t.Fatalf("intakes of another chat = %d, want 1", got)
 	}
 }
 
