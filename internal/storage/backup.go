@@ -27,6 +27,9 @@ func (s *Store) Snapshot(ctx context.Context, destDir string, keep int) (string,
 	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", target); err != nil {
 		return "", fmt.Errorf("vacuum into %q: %w", target, err)
 	}
+	if err := os.Chmod(target, dbFilePerm); err != nil {
+		return "", fmt.Errorf("restrict snapshot %q: %w", target, err)
+	}
 	if err := snapPrune(destDir, keep); err != nil {
 		return "", err
 	}

@@ -17,9 +17,15 @@ import (
 
 const (
 	dbDirPerm  = 0o750
+	dbFilePerm = 0o600
 	dsnOptions = "?_busy_timeout=5000&_foreign_keys=1&_journal_mode=WAL&_synchronous=NORMAL"
 	timeLayout = "2006-01-02T15:04:05Z"
 )
+
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
 
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
@@ -35,6 +41,13 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 	}
 	if err := os.MkdirAll(filepath.Dir(abs), dbDirPerm); err != nil {
 		return nil, fmt.Errorf("create database directory: %w", err)
+	}
+	file, err := os.OpenFile(abs, os.O_CREATE, dbFilePerm)
+	if err != nil {
+		return nil, fmt.Errorf("create database file: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return nil, fmt.Errorf("close database file: %w", err)
 	}
 	connector, err := sqlite.NewConnector((&url.URL{Scheme: "file", Path: abs}).String() + dsnOptions)
 	if err != nil {

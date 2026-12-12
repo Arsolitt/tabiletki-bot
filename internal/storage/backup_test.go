@@ -6,13 +6,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
 const (
-	snapRounds = 5
-	snapKeep   = 2
-	snapRetain = 3
+	snapRounds  = 5
+	snapKeep    = 2
+	snapRetain  = 3
+	privateMode = 0o600
 )
 
 func TestSnapshotCreatesUsableCopy(t *testing.T) {
@@ -53,6 +55,48 @@ func TestSnapshotCreatesUsableCopy(t *testing.T) {
 	if rows := countRows(t, snapshot, "SELECT COUNT(*) FROM intakes"); rows != 1 {
 		t.Fatalf("snapshot intakes = %d, want 1", rows)
 	}
+}
+
+func TestDatabaseAndSnapshotFilesArePrivate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bot.db")
+
+	withUmask(t, 0, func() {
+		store := openAt(t, path)
+
+		if mode := fileMode(t, path); mode != privateMode {
+			t.Fatalf("database mode = %o, want %o", mode, privateMode)
+		}
+
+		snapPath, err := store.Snapshot(context.Background(), filepath.Join(dir, "snapshots"), snapRetain)
+		if err != nil {
+			t.Fatalf("snapshot: %v", err)
+		}
+
+		if mode := fileMode(t, snapPath); mode != privateMode {
+			t.Fatalf("snapshot mode = %o, want %o", mode, privateMode)
+		}
+	})
+}
+
+func withUmask(t *testing.T, mask int, run func()) {
+	t.Helper()
+
+	previous := syscall.Umask(mask)
+	defer syscall.Umask(previous)
+
+	run()
+}
+
+func fileMode(t *testing.T, path string) os.FileMode {
+	t.Helper()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat %q: %v", path, err)
+	}
+
+	return info.Mode().Perm()
 }
 
 func TestSnapshotCreatesMissingDestination(t *testing.T) {

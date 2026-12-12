@@ -3,9 +3,9 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/Arsolitt/tabiletki_bot/internal/domain"
@@ -207,22 +207,34 @@ func (s *Store) GetReminderMessage(ctx context.Context, id int64) (domain.Remind
 }
 
 func (s *Store) MessagesWithIntakes(ctx context.Context, intakeIDs []int64) ([]int64, error) {
-	seen := make(map[int64]struct{}, len(intakeIDs))
-	ids := make([]int64, 0, len(intakeIDs))
-	for _, intakeID := range intakeIDs {
-		found, err := s.remMessageIDsOfIntake(ctx, intakeID)
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range found {
-			if _, ok := seen[id]; ok {
-				continue
-			}
-			seen[id] = struct{}{}
-			ids = append(ids, id)
-		}
+	if len(intakeIDs) == 0 {
+		return nil, nil
 	}
-	slices.Sort(ids)
+	encoded, err := json.Marshal(intakeIDs)
+	if err != nil {
+		return nil, fmt.Errorf("encode intake ids: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT DISTINCT m.id FROM reminder_messages m "+
+			"JOIN reminder_message_items it ON it.message_id = m.id "+
+			"WHERE m.telegram_message_id <> 0 AND it.intake_id IN (SELECT value FROM json_each(?)) "+
+			"ORDER BY m.id", string(encoded))
+	if err != nil {
+		return nil, fmt.Errorf("query messages with intakes: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan message id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read messages with intakes: %w", err)
+	}
 	return ids, nil
 }
 
@@ -235,6 +247,12 @@ func (s *Store) CreateSnooze(ctx context.Context, in Snooze) error {
 		return fmt.Errorf("begin snooze transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	for _, intakeID := range in.IntakeIDs {
+		if err := remRequireIntakeOwner(ctx, tx, intakeID, in.ChatID); err != nil {
+			return err
+		}
+	}
 
 	var groupID int64
 	if err := tx.QueryRowContext(ctx,
@@ -386,28 +404,19 @@ func (s *Store) remMessageItems(ctx context.Context, messageID int64) ([]domain.
 	return items, nil
 }
 
-func (s *Store) remMessageIDsOfIntake(ctx context.Context, intakeID int64) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT DISTINCT m.id FROM reminder_messages m "+
-			"JOIN reminder_message_items it ON it.message_id = m.id "+
-			"WHERE m.telegram_message_id <> 0 AND it.intake_id = ? ORDER BY m.id", intakeID)
-	if err != nil {
-		return nil, fmt.Errorf("query messages of intake %d: %w", intakeID, err)
-	}
-	defer rows.Close()
-
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan message of intake %d: %w", intakeID, err)
+func remRequireIntakeOwner(ctx context.Context, tx *sql.Tx, intakeID, chatID int64) error {
+	var owner int64
+	if err := tx.QueryRowContext(ctx,
+		"SELECT chat_id FROM intakes WHERE id = ?", intakeID).Scan(&owner); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("intake %d: %w", intakeID, domain.ErrNotFound)
 		}
-		ids = append(ids, id)
+		return fmt.Errorf("read intake %d owner: %w", intakeID, err)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read messages of intake %d: %w", intakeID, err)
+	if owner != chatID {
+		return fmt.Errorf("intake %d: %w", intakeID, domain.ErrForbidden)
 	}
-	return ids, nil
+	return nil
 }
 
 func remCommitFinal(ctx context.Context, tx *sql.Tx, in CommitSent) error {

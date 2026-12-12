@@ -198,13 +198,17 @@ func (s *Store) UpdateMedication(
 }
 
 func (s *Store) GetMedication(ctx context.Context, chatID, medID int64) (domain.Medication, error) {
-	med, err := medScanMedication(s.db.QueryRowContext(ctx,
+	return medGetMedication(ctx, s.db, chatID, medID)
+}
+
+func medGetMedication(ctx context.Context, q queryer, chatID, medID int64) (domain.Medication, error) {
+	med, err := medScanMedication(q.QueryRowContext(ctx,
 		medSelectMedication+" WHERE id = ? AND chat_id = ?", medID, chatID).Scan)
 	if err != nil {
 		return domain.Medication{}, medDataError(err)
 	}
 
-	meds, err := medLoadTimes(ctx, s.db, []domain.Medication{med})
+	meds, err := medLoadTimes(ctx, q, []domain.Medication{med})
 	if err != nil {
 		return domain.Medication{}, err
 	}
@@ -271,7 +275,16 @@ func (s *Store) CountMedications(ctx context.Context, chatID int64) (int, error)
 func (s *Store) TransitionMedicationStatus(
 	ctx context.Context, chatID, medID int64, to domain.MedicationStatus, now time.Time,
 ) (domain.Medication, error) {
-	current, err := s.GetMedication(ctx, chatID, medID)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.Medication{}, fmt.Errorf("begin transition medication: %w", err)
+	}
+
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	current, err := medGetMedication(ctx, tx, chatID, medID)
 	if err != nil {
 		return domain.Medication{}, err
 	}
@@ -283,15 +296,6 @@ func (s *Store) TransitionMedicationStatus(
 	if _, err := current.Status.Transition(to); err != nil {
 		return domain.Medication{}, err
 	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return domain.Medication{}, fmt.Errorf("begin transition medication: %w", err)
-	}
-
-	defer func() {
-		_ = tx.Rollback()
-	}()
 
 	result, err := tx.ExecContext(ctx,
 		"UPDATE medications SET status = ?, updated_at = ? WHERE id = ? AND chat_id = ?",
@@ -323,16 +327,29 @@ func (s *Store) TransitionMedicationStatus(
 func (s *Store) ResumeMedication(
 	ctx context.Context, chatID, medID int64, endDate *domain.LocalDate, now time.Time,
 ) (domain.Medication, error) {
-	current, err := s.GetMedication(ctx, chatID, medID)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.Medication{}, fmt.Errorf("begin resume medication: %w", err)
+	}
+
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	current, err := medGetMedication(ctx, tx, chatID, medID)
 	if err != nil {
 		return domain.Medication{}, err
+	}
+
+	if !current.Status.IsArchived() {
+		return domain.Medication{}, domain.ErrInvalidTransition
 	}
 
 	if _, err := current.Status.Transition(domain.MedStatusActive); err != nil {
 		return domain.Medication{}, err
 	}
 
-	result, err := s.db.ExecContext(ctx,
+	result, err := tx.ExecContext(ctx,
 		"UPDATE medications SET status = ?, end_date = ?, updated_at = ? WHERE id = ? AND chat_id = ?",
 		string(domain.MedStatusActive), medDateValue(endDate), fmtTime(now), medID, chatID)
 	if err != nil {
@@ -341,6 +358,10 @@ func (s *Store) ResumeMedication(
 
 	if err := usrRequireChanged(result); err != nil {
 		return domain.Medication{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return domain.Medication{}, fmt.Errorf("commit resume medication: %w", err)
 	}
 
 	current.Status = domain.MedStatusActive
@@ -385,7 +406,7 @@ func medStopReminders(ctx context.Context, tx *sql.Tx, medID int64, now time.Tim
 	return nil
 }
 
-func medLoadMedications(ctx context.Context, db *sql.DB, query string, args []any) ([]domain.Medication, error) {
+func medLoadMedications(ctx context.Context, db queryer, query string, args []any) ([]domain.Medication, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list medications: %w", err)
@@ -413,7 +434,7 @@ func medLoadMedications(ctx context.Context, db *sql.DB, query string, args []an
 	return medLoadTimes(ctx, db, meds)
 }
 
-func medLoadTimes(ctx context.Context, db *sql.DB, meds []domain.Medication) ([]domain.Medication, error) {
+func medLoadTimes(ctx context.Context, db queryer, meds []domain.Medication) ([]domain.Medication, error) {
 	if len(meds) == 0 {
 		return meds, nil
 	}

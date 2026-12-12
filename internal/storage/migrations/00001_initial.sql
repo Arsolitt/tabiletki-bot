@@ -84,6 +84,7 @@ CREATE TABLE reminders (
 CREATE UNIQUE INDEX idx_reminders_dedupe
     ON reminders(intake_id, kind, lead_minutes, repeat_index) WHERE kind <> 'snooze';
 CREATE INDEX idx_reminders_due ON reminders(status, fire_at);
+CREATE INDEX idx_reminders_intake ON reminders(intake_id, status);
 
 CREATE TABLE reminder_message_items (
     message_id        INTEGER NOT NULL REFERENCES reminder_messages(id) ON DELETE CASCADE,
@@ -95,6 +96,7 @@ CREATE TABLE reminder_message_items (
     is_last_in_course INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(message_id, intake_id)
 );
+CREATE INDEX idx_reminder_message_items_intake ON reminder_message_items(intake_id);
 
 CREATE TABLE dialog_states (
     chat_id    INTEGER PRIMARY KEY REFERENCES users(chat_id) ON DELETE CASCADE,

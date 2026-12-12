@@ -28,23 +28,32 @@ func (s *Store) TouchUser(ctx context.Context, chatID int64, now time.Time) (dom
 	}()
 
 	stamp := fmtTime(now)
-	if _, err := tx.ExecContext(ctx,
+
+	result, err := tx.ExecContext(ctx,
 		"INSERT INTO users (chat_id, timezone, default_lead_minutes, delivery_status, created_at, updated_at) "+
 			"VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(chat_id) DO NOTHING",
-		chatID, DefaultTimezone, domain.DefaultLeadMinutes, string(domain.DeliveryOK), stamp, stamp); err != nil {
+		chatID, DefaultTimezone, domain.DefaultLeadMinutes, string(domain.DeliveryOK), stamp, stamp)
+	if err != nil {
 		return domain.User{}, fmt.Errorf("insert user: %w", err)
 	}
 
-	if _, err := tx.ExecContext(ctx,
-		"INSERT INTO dialog_states (chat_id, state, payload, updated_at) VALUES (?, ?, '', ?) "+
-			"ON CONFLICT(chat_id) DO NOTHING",
-		chatID, string(domain.DialogOnboardTZ), stamp); err != nil {
-		return domain.User{}, fmt.Errorf("insert onboarding dialog: %w", err)
+	created, err := result.RowsAffected()
+	if err != nil {
+		return domain.User{}, fmt.Errorf("count inserted users: %w", err)
 	}
 
-	user, err := usrScanUser(tx.QueryRowContext(ctx, usrSelectUser+" WHERE chat_id = ?", chatID).Scan)
+	if created != 0 {
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO dialog_states (chat_id, state, payload, updated_at) VALUES (?, ?, '', ?) "+
+				"ON CONFLICT(chat_id) DO NOTHING",
+			chatID, string(domain.DialogOnboardTZ), stamp); err != nil {
+			return domain.User{}, fmt.Errorf("insert onboarding dialog: %w", err)
+		}
+	}
+
+	user, err := usrGetUser(ctx, tx, chatID)
 	if err != nil {
-		return domain.User{}, usrUserError(err)
+		return domain.User{}, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -55,7 +64,11 @@ func (s *Store) TouchUser(ctx context.Context, chatID int64, now time.Time) (dom
 }
 
 func (s *Store) GetUser(ctx context.Context, chatID int64) (domain.User, error) {
-	user, err := usrScanUser(s.db.QueryRowContext(ctx, usrSelectUser+" WHERE chat_id = ?", chatID).Scan)
+	return usrGetUser(ctx, s.db, chatID)
+}
+
+func usrGetUser(ctx context.Context, q queryer, chatID int64) (domain.User, error) {
+	user, err := usrScanUser(q.QueryRowContext(ctx, usrSelectUser+" WHERE chat_id = ?", chatID).Scan)
 	if err != nil {
 		return domain.User{}, usrUserError(err)
 	}
@@ -115,7 +128,16 @@ func (s *Store) UpdateUserSettings(
 func (s *Store) SetUserDeliveryStatus(
 	ctx context.Context, chatID int64, to domain.UserDeliveryStatus, now time.Time,
 ) error {
-	user, err := s.GetUser(ctx, chatID)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin set delivery status: %w", err)
+	}
+
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	user, err := usrGetUser(ctx, tx, chatID)
 	if err != nil {
 		return err
 	}
@@ -129,14 +151,22 @@ func (s *Store) SetUserDeliveryStatus(
 		return err
 	}
 
-	result, err := s.db.ExecContext(ctx,
+	result, err := tx.ExecContext(ctx,
 		"UPDATE users SET delivery_status = ?, updated_at = ? WHERE chat_id = ?",
 		string(next), fmtTime(now), chatID)
 	if err != nil {
 		return fmt.Errorf("set delivery status: %w", err)
 	}
 
-	return usrRequireChanged(result)
+	if err := usrRequireChanged(result); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit set delivery status: %w", err)
+	}
+
+	return nil
 }
 
 func (s *Store) DeleteUserData(ctx context.Context, chatID int64) error {

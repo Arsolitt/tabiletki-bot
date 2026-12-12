@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -407,6 +408,148 @@ func TestTransitionMedicationStatusTransitions(t *testing.T) {
 		ctx, otherChatID, paused.ID, domain.MedStatusPaused, later,
 	); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("foreign medication error = %v, want %v", err, domain.ErrNotFound)
+	}
+}
+
+func TestTransitionMedicationStatusRejectsStaleRow(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bot.db")
+	store := openAt(t, path)
+	ctx := context.Background()
+	now := medTestNow()
+	seedUser(t, store, testChatID)
+	medID := seedMedication(t, store, testChatID, seedClockMorning)
+
+	lock := staleWriteTx(t, path,
+		"UPDATE medications SET status = ? WHERE id = ?",
+		string(domain.MedStatusCancelled), medID)
+
+	done := make(chan struct{})
+	var gotErr error
+
+	go func() {
+		defer close(done)
+		_, gotErr = store.TransitionMedicationStatus(ctx, testChatID, medID, domain.MedStatusPaused, now)
+	}()
+
+	time.Sleep(staleWriteHold)
+
+	if err := lock.Commit(); err != nil {
+		t.Fatalf("commit concurrent status: %v", err)
+	}
+
+	<-done
+
+	if gotErr == nil {
+		t.Fatal("transition on a stale row succeeded")
+	}
+
+	stored, err := store.GetMedication(ctx, testChatID, medID)
+	if err != nil {
+		t.Fatalf("get medication: %v", err)
+	}
+
+	if stored.Status != domain.MedStatusCancelled {
+		t.Fatalf("status = %q, want %q", stored.Status, domain.MedStatusCancelled)
+	}
+}
+
+func TestResumeMedicationRejectsStaleRow(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bot.db")
+	store := openAt(t, path)
+	ctx := context.Background()
+	now := medTestNow()
+	seedUser(t, store, testChatID)
+	medID := seedMedication(t, store, testChatID, seedClockMorning)
+
+	execSeed(t, store, "UPDATE medications SET status = ?, end_date = ? WHERE id = ?",
+		string(domain.MedStatusFinished), "2026-12-10", medID)
+
+	lock := staleWriteTx(t, path,
+		"UPDATE medications SET status = ?, end_date = ? WHERE id = ?",
+		string(domain.MedStatusActive), "2027-01-05", medID)
+
+	resumeEnd := domain.LocalDate{Year: 2026, Month: 12, Day: 15}
+
+	done := make(chan struct{})
+	var gotErr error
+
+	go func() {
+		defer close(done)
+		_, gotErr = store.ResumeMedication(ctx, testChatID, medID, &resumeEnd, now)
+	}()
+
+	time.Sleep(staleWriteHold)
+
+	if err := lock.Commit(); err != nil {
+		t.Fatalf("commit concurrent resume: %v", err)
+	}
+
+	<-done
+
+	if gotErr == nil {
+		t.Fatal("resume on a stale row succeeded")
+	}
+
+	stored, err := store.GetMedication(ctx, testChatID, medID)
+	if err != nil {
+		t.Fatalf("get medication: %v", err)
+	}
+
+	if stored.Status != domain.MedStatusActive {
+		t.Fatalf("status = %q, want %q", stored.Status, domain.MedStatusActive)
+	}
+
+	want := domain.LocalDate{Year: 2027, Month: 1, Day: 5}
+	if stored.EndDate == nil || *stored.EndDate != want {
+		t.Fatalf("end date = %v, want %v", stored.EndDate, want)
+	}
+}
+
+func TestResumeMedicationRejectsPausedMedication(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	now := medTestNow()
+	endDate := domain.LocalDate{Year: 2026, Month: 12, Day: 31}
+
+	if _, err := store.TouchUser(ctx, testChatID, now); err != nil {
+		t.Fatalf("touch user: %v", err)
+	}
+
+	med := medTestMedication(testChatID, "Aspirin", medClock(t, seedClockMorning))
+	med.EndDate = &endDate
+
+	created, err := store.CreateMedication(ctx, med, now)
+	if err != nil {
+		t.Fatalf("create medication: %v", err)
+	}
+
+	if _, err := store.TransitionMedicationStatus(
+		ctx, testChatID, created.ID, domain.MedStatusPaused, now,
+	); err != nil {
+		t.Fatalf("pause medication: %v", err)
+	}
+
+	moved := domain.LocalDate{Year: 2027, Month: 1, Day: 15}
+
+	if _, err := store.ResumeMedication(ctx, testChatID, created.ID, &moved, now.Add(time.Hour)); !errors.Is(
+		err, domain.ErrInvalidTransition,
+	) {
+		t.Fatalf("resume paused error = %v, want %v", err, domain.ErrInvalidTransition)
+	}
+
+	stored, err := store.GetMedication(ctx, testChatID, created.ID)
+	if err != nil {
+		t.Fatalf("get medication: %v", err)
+	}
+
+	if stored.Status != domain.MedStatusPaused {
+		t.Fatalf("status = %q, want %q", stored.Status, domain.MedStatusPaused)
+	}
+
+	if stored.EndDate == nil || *stored.EndDate != endDate {
+		t.Fatalf("end date = %v, want %v", stored.EndDate, endDate)
 	}
 }
 

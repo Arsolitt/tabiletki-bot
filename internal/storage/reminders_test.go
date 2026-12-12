@@ -667,6 +667,113 @@ func TestMessagesWithIntakes(t *testing.T) {
 	}
 }
 
+func TestCreateSnoozeRejectsForeignIntake(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	fireAt := now.Add(10 * time.Minute)
+	seedUser(t, store, testChatID)
+	seedUser(t, store, otherChatID)
+	otherMed := remSeedMed(t, store, otherChatID, "Витамин D", "", seedClockMorning)
+	foreignIntake := remSeedIntake(t, store, otherChatID, otherMed, seedClockMorning, "",
+		domain.IntakeNotified)
+	foreignReminder := remSeedReminder(t, store, otherChatID, foreignIntake, domain.ReminderFinal, 0, 0,
+		now, domain.ReminderScheduled)
+
+	err := store.CreateSnooze(ctx, Snooze{
+		ChatID:    testChatID,
+		IntakeIDs: []int64{foreignIntake},
+		FireAt:    fireAt,
+		Now:       now,
+	})
+	if !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("foreign intake error = %v, want %v", err, domain.ErrForbidden)
+	}
+
+	if status := medReminderStatus(t, store, foreignReminder); status != string(domain.ReminderScheduled) {
+		t.Fatalf("foreign reminder status = %q, want %q", status, domain.ReminderScheduled)
+	}
+
+	if rows := countRows(t, store,
+		"SELECT COUNT(*) FROM reminders WHERE kind = ?", string(domain.ReminderSnooze)); rows != 0 {
+		t.Fatalf("snooze rows = %d, want 0", rows)
+	}
+
+	if intake := remLoadIntake(t, store, foreignIntake); intake.Cutoff != nil {
+		t.Fatalf("foreign intake cutoff = %v, want nil", intake.Cutoff)
+	}
+}
+
+func TestCommitReminderSentIsIdempotent(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	seedUser(t, store, testChatID)
+	medID := remSeedMed(t, store, testChatID, "Аторвастатин", "", seedClockMorning)
+	intakeID := remSeedIntake(t, store, testChatID, medID, seedClockMorning, "", domain.IntakePending)
+
+	messageID, err := store.CreateReminderMessage(ctx, domain.ReminderMessage{
+		ChatID:      testChatID,
+		Kind:        domain.ReminderFinal,
+		IntakeClock: domain.LocalTime{Hour: 9},
+		ScheduledAt: now,
+		CreatedAt:   now,
+		Items:       []domain.ReminderMessageItem{{IntakeID: intakeID, Position: 0, MedName: "Аторвастатин"}},
+	})
+	if err != nil {
+		t.Fatalf("create reminder message: %v", err)
+	}
+
+	reminderID := remSeedReminder(t, store, testChatID, intakeID, domain.ReminderFinal, 0, 0, now,
+		domain.ReminderScheduled)
+
+	commit := CommitSent{
+		MessageID:   messageID,
+		TelegramID:  808,
+		Kind:        domain.ReminderFinal,
+		ReminderIDs: []int64{reminderID},
+		IntakeIDs:   []int64{intakeID},
+		Repeats: []domain.Reminder{
+			{ChatID: testChatID, IntakeID: intakeID, Kind: domain.ReminderRepeat, RepeatIndex: 1,
+				FireAt: now.Add(15 * time.Minute)},
+		},
+		Cutoff: now.Add(time.Hour),
+		SentAt: now,
+	}
+
+	if err := store.CommitReminderSent(ctx, commit); err != nil {
+		t.Fatalf("commit reminder sent: %v", err)
+	}
+
+	rows := countRows(t, store, "SELECT COUNT(*) FROM reminders")
+
+	if err := store.CommitReminderSent(ctx, commit); err != nil {
+		t.Fatalf("repeat commit: %v", err)
+	}
+
+	if again := countRows(t, store, "SELECT COUNT(*) FROM reminders"); again != rows {
+		t.Fatalf("reminder rows = %d after repeat commit, want %d", again, rows)
+	}
+
+	state := remLoadReminder(t, store, reminderID)
+	if state.Status != domain.ReminderSent {
+		t.Fatalf("reminder status = %q, want sent", state.Status)
+	}
+
+	if state.SentAt == nil || !state.SentAt.Equal(now) {
+		t.Fatalf("reminder sent at = %v, want %s", state.SentAt, now)
+	}
+
+	if intake := remLoadIntake(t, store, intakeID); intake.Status != domain.IntakeNotified {
+		t.Fatalf("intake status = %q, want notified", intake.Status)
+	}
+
+	if telegramID, deliveredAt := remMessageState(t, store, messageID); telegramID != 808 ||
+		deliveredAt == nil || !deliveredAt.Equal(now) {
+		t.Fatalf("message telegram id = %d, delivered = %v", telegramID, deliveredAt)
+	}
+}
+
 func TestCreateSnooze(t *testing.T) {
 	store := newTestStore(t)
 	ctx := context.Background()
