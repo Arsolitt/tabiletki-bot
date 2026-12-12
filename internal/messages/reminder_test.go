@@ -194,7 +194,7 @@ func TestReminderRender(t *testing.T) {
 		})
 
 		want := "💊 Приём в 09:00 (через 15 минут)\n" +
-			"⏭ Аторвастатин — 1 таблетка\n" +
+			"⏭\uFE0F Аторвастатин — 1 таблетка\n" +
 			"❌ Метформин — 2 таблетки"
 
 		if got := texts.Render(msg, loc); got != want {
@@ -274,9 +274,9 @@ func TestReminderButtons(t *testing.T) {
 		})
 
 		want := [][]domain.Button{
-			{{Text: "✓ Аторвастатин", CallbackData: CBReminderOK(500, 11)}},
-			{{Text: "✓ Метформин", CallbackData: CBReminderOK(500, 12)}},
-			{{Text: "Пропустить", CallbackData: CBReminderSkip(500)}},
+			{{Text: "✅ Аторвастатин", CallbackData: CBReminderOK(500, 11)}},
+			{{Text: "✅ Метформин", CallbackData: CBReminderOK(500, 12)}},
+			{{Text: "⏭\uFE0F Пропустить", CallbackData: CBReminderSkip(500)}},
 		}
 
 		rows := texts.Buttons(msg)
@@ -291,10 +291,10 @@ func TestReminderButtons(t *testing.T) {
 		})
 
 		want := [][]domain.Button{
-			{{Text: "✓ Аторвастатин", CallbackData: CBReminderOK(500, 11)}},
+			{{Text: "✅ Аторвастатин", CallbackData: CBReminderOK(500, 11)}},
 			{
-				{Text: "Отложить", CallbackData: CBReminderSnooze(500)},
-				{Text: "Пропустить", CallbackData: CBReminderSkip(500)},
+				{Text: "💤 Отложить", CallbackData: CBReminderSnooze(500)},
+				{Text: "⏭\uFE0F Пропустить", CallbackData: CBReminderSkip(500)},
 			},
 		}
 
@@ -321,13 +321,14 @@ func TestReminderButtons(t *testing.T) {
 		}
 
 		takeAll := rows[6]
-		if len(takeAll) != 1 || takeAll[0].Text != "Принять все" ||
+		if len(takeAll) != 1 || takeAll[0].Text != "✅ Принять все" ||
 			takeAll[0].CallbackData != CBReminderAll(500) {
 			t.Errorf("take all row = %+v, want a single take-all button", takeAll)
 		}
 
 		service := rows[7]
-		if len(service) != 2 || service[0].Text != "Отложить" || service[1].Text != "Пропустить" {
+		if len(service) != 2 || service[0].Text != "💤 Отложить" ||
+			service[1].Text != "⏭\uFE0F Пропустить" {
 			t.Errorf("service row = %+v, want snooze and skip", service)
 		}
 	})
@@ -350,8 +351,8 @@ func TestReminderButtons(t *testing.T) {
 		})
 
 		want := [][]domain.Button{
-			{{Text: "✓ Аторвастатин", CallbackData: CBReminderOK(500, 11)}},
-			{{Text: "✓ Метформин", CallbackData: CBReminderOK(500, 12)}},
+			{{Text: "✅ Аторвастатин", CallbackData: CBReminderOK(500, 11)}},
+			{{Text: "✅ Метформин", CallbackData: CBReminderOK(500, 12)}},
 		}
 
 		rows := texts.Buttons(msg)
@@ -400,7 +401,7 @@ func TestReminderConfirmRowsFitTelegramLimit(t *testing.T) {
 				t.Fatalf("button text %q is %d UTF-16 units, want at most 64", button.Text, units)
 			}
 
-			full := "✓ " + tc.med
+			full := "✅ " + tc.med
 			clipped := strings.TrimSuffix(button.Text, "…")
 			if clipped == button.Text {
 				t.Fatalf("button text %q is not truncated", button.Text)
@@ -422,7 +423,7 @@ func TestReminderConfirmRowsFitTelegramLimit(t *testing.T) {
 		})
 
 		rows := texts.ConfirmRows(msg)
-		if got := rows[0][0].Text; got != "✓ Аторвастатин" {
+		if got := rows[0][0].Text; got != "✅ Аторвастатин" {
 			t.Errorf("button text = %q, want the untouched label", got)
 		}
 	})
@@ -433,11 +434,11 @@ func TestReminderSnoozeButtons(t *testing.T) {
 
 	want := [][]domain.Button{
 		{
-			{Text: "10 мин", CallbackData: CBReminderSnoozeFor(500, 10)},
-			{Text: "30 мин", CallbackData: CBReminderSnoozeFor(500, 30)},
-			{Text: "1 ч", CallbackData: CBReminderSnoozeFor(500, 60)},
+			{Text: "💤 10 мин", CallbackData: CBReminderSnoozeFor(500, 10)},
+			{Text: "💤 30 мин", CallbackData: CBReminderSnoozeFor(500, 30)},
+			{Text: "💤 1 ч", CallbackData: CBReminderSnoozeFor(500, 60)},
 		},
-		{{Text: "Назад", CallbackData: CBReminderBack(500)}},
+		{{Text: "⬅\uFE0F Назад", CallbackData: CBReminderBack(500)}},
 	}
 
 	if rows := texts.SnoozeButtons(500); !reflect.DeepEqual(rows, want) {

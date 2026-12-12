@@ -195,7 +195,7 @@ func TestMedListSeparatesPausedPages(t *testing.T) {
 		t.Fatalf("active label %q keeps all %d UTF-16 code units", longLabel, testUTF16Units(longName))
 	}
 
-	if !strings.HasPrefix(longName, longLabel) {
+	if !strings.HasPrefix(fmt.Sprintf(texts.MedRowFmt, longName), longLabel) {
 		t.Fatalf("active label %q is not a prefix of %q", longLabel, longName)
 	}
 
@@ -235,7 +235,7 @@ func TestMedListSeparatesPausedPages(t *testing.T) {
 		t.Fatalf("archive text = %q, want %q", edit.Text, texts.ArchiveTitle)
 	}
 
-	fullLabel := fmt.Sprintf(texts.ArchivedCancelledFmt, longName)
+	fullLabel := fmt.Sprintf(texts.MedRowFmt, fmt.Sprintf(texts.ArchivedCancelledFmt, longName))
 	archiveLabel := mwButtonText(t, edit.Inline, messages.CBMedCard(archived.ID))
 	mwRequireButtonText(t, archiveLabel)
 
@@ -708,12 +708,12 @@ func TestMedArchiveScreen(t *testing.T) {
 		t.Fatalf("archive text = %q, want %q", edit.Text, texts.ArchiveTitle)
 	}
 
-	wantCancelled := fmt.Sprintf(texts.ArchivedCancelledFmt, "Альфа")
+	wantCancelled := fmt.Sprintf(texts.MedRowFmt, fmt.Sprintf(texts.ArchivedCancelledFmt, "Альфа"))
 	if got := mwButtonText(t, edit.Inline, messages.CBMedCard(cancelled.ID)); got != wantCancelled {
 		t.Fatalf("cancelled label = %q, want %q", got, wantCancelled)
 	}
 
-	wantFinished := fmt.Sprintf(texts.ArchivedFinishedFmt, "Бета")
+	wantFinished := fmt.Sprintf(texts.MedRowFmt, fmt.Sprintf(texts.ArchivedFinishedFmt, "Бета"))
 	if got := mwButtonText(t, edit.Inline, messages.CBMedCard(finished.ID)); got != wantFinished {
 		t.Fatalf("finished label = %q, want %q", got, wantFinished)
 	}

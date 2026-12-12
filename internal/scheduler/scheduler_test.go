@@ -426,13 +426,13 @@ func TestCustomLeadsProduceEarlyReminders(t *testing.T) {
 	texts := sentTexts(f.server)
 	requireEqual(t, len(texts), 1)
 	requireEqual(t, texts[0], "💊 Через сутки, в 09:00\n• Гамма")
-	requireTexts(t, buttonTexts(t, sendCalls(f.server)[0]), []string{"✓ Гамма", "Пропустить"})
+	requireTexts(t, buttonTexts(t, sendCalls(f.server)[0]), []string{"✅ Гамма", "⏭\uFE0F Пропустить"})
 
 	f.runOnce(t, utc(historyDay, 5, 0))
 	texts = sentTexts(f.server)
 	requireEqual(t, len(texts), 2)
 	requireEqual(t, texts[1], "💊 Через 1 час, в 09:00\n• Гамма")
-	requireTexts(t, buttonTexts(t, sendCalls(f.server)[1]), []string{"✓ Гамма", "Пропустить"})
+	requireTexts(t, buttonTexts(t, sendCalls(f.server)[1]), []string{"✅ Гамма", "⏭\uFE0F Пропустить"})
 
 	f.runOnce(t, utc(historyDay, 5, 45))
 	texts = sentTexts(f.server)

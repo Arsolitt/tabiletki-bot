@@ -200,10 +200,10 @@ func TestHistoryWithOutcomes(t *testing.T) {
 
 	text := lastSent(t, tb).Text
 	want := []string{
-		"09:00 — Аторвастатин: принято",
-		"09:00 — Аторвастатин: пропущено",
-		"21:00 — Аторвастатин: принято позже",
-		"09:00 — Аторвастатин: пропущено",
+		"✅ 09:00 — Аторвастатин",
+		"⏭\uFE0F 09:00 — Аторвастатин",
+		"✅ 21:00 — Аторвастатин (с опозданием)",
+		"❌ 09:00 — Аторвастатин",
 		"Аторвастатин: 50% (2 из 4)",
 	}
 
@@ -373,7 +373,7 @@ func TestRedrawReminders(t *testing.T) {
 		t.Fatalf("keyboard after closing every item = %+v, want none", last.Inline)
 	}
 
-	if !strings.Contains(last.Text, "⏭ Метформин") {
+	if !strings.Contains(last.Text, "⏭\uFE0F Метформин") {
 		t.Fatalf("redrawn text = %q", last.Text)
 	}
 }

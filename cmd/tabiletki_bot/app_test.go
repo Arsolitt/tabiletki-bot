@@ -634,7 +634,7 @@ func e2eConfirmData(call fakeapi.Call) (string, bool) {
 			}
 
 			text, _ := button[fieldText].(string)
-			if !strings.HasPrefix(text, "✓") {
+			if !strings.HasPrefix(text, "✅") {
 				continue
 			}
 

@@ -358,7 +358,7 @@ func mwCheckDaysPrompt(t *testing.T, tb *testBot) {
 	}
 
 	for index, name := range texts.DayNames() {
-		if got := mwButtonText(t, edit.Inline, messages.CBWizardDayToggle(index)); got != name {
+		if got := mwButtonText(t, edit.Inline, messages.CBWizardDayToggle(index)); got != "⬜ "+name {
 			t.Fatalf("day %d label = %q, want %q", index, got, name)
 		}
 	}

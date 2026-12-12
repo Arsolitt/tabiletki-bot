@@ -148,11 +148,12 @@ func mwListRows(active, paused []domain.Medication, page int) (string, [][]domai
 }
 
 func mwMedicationRows(meds []domain.Medication) [][]domain.Button {
+	texts := messages.WizardRU()
 	rows := make([][]domain.Button, 0, len(meds))
 
 	for _, med := range meds {
 		rows = append(rows, []domain.Button{{
-			Text:         mwButtonLabel(med.Name),
+			Text:         mwButtonLabel(fmt.Sprintf(texts.MedRowFmt, med.Name)),
 			CallbackData: messages.CBMedCard(med.ID),
 		}})
 	}
@@ -186,7 +187,7 @@ func (b *Bot) mwArchiveScreen(ctx context.Context, chatID int64, page int) (stri
 
 	if len(archived) == 0 {
 		rows = append(rows, []domain.Button{{
-			Text:         texts.Back,
+			Text:         texts.BackToList,
 			CallbackData: messages.CBMedList(mwLegacyPage),
 		}})
 
@@ -199,14 +200,14 @@ func (b *Bot) mwArchiveScreen(ctx context.Context, chatID int64, page int) (stri
 
 	for _, med := range archived[start:end] {
 		rows = append(rows, []domain.Button{{
-			Text:         mwButtonLabel(texts.ArchiveLabel(med)),
+			Text:         mwButtonLabel(fmt.Sprintf(texts.MedRowFmt, texts.ArchiveLabel(med))),
 			CallbackData: messages.CBMedCard(med.ID),
 		}})
 	}
 
 	rows = append(rows, mwPagingRows(page, mwPageCount(len(archived)), messages.CBMedArchive)...)
 	rows = append(rows, []domain.Button{{
-		Text:         texts.Back,
+		Text:         texts.BackToList,
 		CallbackData: messages.CBMedList(mwLegacyPage),
 	}})
 
@@ -218,11 +219,11 @@ func mwPagingRows(page, pages int, build func(int) string) [][]domain.Button {
 
 	row := make([]domain.Button, 0, callbackArgParts)
 	if page > 0 {
-		row = append(row, domain.Button{Text: texts.PrevPage, CallbackData: build(page - 1)})
+		row = append(row, domain.Button{Text: texts.Back, CallbackData: build(page - 1)})
 	}
 
 	if page < pages-1 {
-		row = append(row, domain.Button{Text: texts.NextPage, CallbackData: build(page + 1)})
+		row = append(row, domain.Button{Text: texts.Next, CallbackData: build(page + 1)})
 	}
 
 	if len(row) == 0 {

@@ -193,7 +193,7 @@ func (b *Bot) settingsView(user domain.User) (string, [][]domain.Button, error) 
 	}
 	rows := [][]domain.Button{
 		{{Text: b.texts.SettingsZoneButton, CallbackData: messages.CBSettingsZone()}},
-		{{Text: fmt.Sprintf(b.texts.SettingsLeadFmt, lead), CallbackData: messages.CBSettingsLead()}},
+		{{Text: fmt.Sprintf(b.texts.LeadButtonFmt, lead), CallbackData: messages.CBSettingsLead()}},
 		{{Text: b.texts.SettingsResetButton, CallbackData: resetOpenCallback()}},
 	}
 
@@ -236,10 +236,7 @@ func (b *Bot) history(ctx context.Context, msg telego.Message) error {
 func (b *Bot) historyText(entries []domain.DayHistoryEntry, stats []domain.AdherenceStat) string {
 	lines := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		lines = append(
-			lines,
-			fmt.Sprintf(b.texts.HistoryLineFmt, entry.Clock.String(), entry.MedName, b.outcome(entry)),
-		)
+		lines = append(lines, b.historyLine(entry))
 	}
 
 	blocks := make([]string, 0, historyBlocks)
@@ -260,17 +257,19 @@ func (b *Bot) historyText(entries []domain.DayHistoryEntry, stats []domain.Adher
 	return strings.Join(blocks, blockSeparator)
 }
 
-func (b *Bot) outcome(entry domain.DayHistoryEntry) string {
+func (b *Bot) historyLine(entry domain.DayHistoryEntry) string {
+	format := b.texts.HistoryMissedFmt
+
 	switch {
 	case entry.Status == domain.IntakeTaken && entry.TakenLate:
-		return b.texts.OutcomeTakenLate
+		format = b.texts.HistoryLateFmt
 	case entry.Status == domain.IntakeTaken:
-		return b.texts.OutcomeTaken
+		format = b.texts.HistoryTakenFmt
 	case entry.Status == domain.IntakeSkipped:
-		return b.texts.OutcomeSkipped
-	default:
-		return b.texts.OutcomeMissed
+		format = b.texts.HistorySkippedFmt
 	}
+
+	return fmt.Sprintf(format, entry.Clock.String(), entry.MedName)
 }
 
 func (b *Bot) reset(ctx context.Context, msg telego.Message) error {

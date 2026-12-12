@@ -12,7 +12,6 @@ const (
 	daysInWeek          = 7
 	commaSeparator      = ", "
 	detailLinesOverhead = 6
-	backLabel           = "Назад"
 )
 
 type WizardTexts struct {
@@ -77,11 +76,10 @@ type WizardTexts struct {
 	BackToArch string
 	Archive    string
 	Back       string
-	PrevPage   string
-	NextPage   string
 
 	LeadDefaultFmt string
 	LeadCustom     string
+	MedRowFmt      string
 
 	SummaryNameFmt        string
 	SummaryNoteFmt        string
@@ -98,6 +96,7 @@ type WizardTexts struct {
 	TimeRemoveFmt         string
 	TimeRemoveDoseFmt     string
 	DaySelectedFmt        string
+	DayUnselectedFmt      string
 	EndInclusiveFmt       string
 	Endless               string
 	DateNotSet            string
@@ -150,30 +149,29 @@ func WizardRU() WizardTexts {
 		ResumedToast:   "Курс возобновлён.",
 
 		CancelCoursePromptFmt: "Отменить курс «%s»? Напоминания прекратятся, история сохранится.",
-		YesCancel:             "Да, отменить",
+		YesCancel:             "🛑 Да, отменить",
 
-		Next:       "Далее",
-		Skip:       "Пропустить",
-		Done:       "Готово",
-		EveryDay:   "Каждый день",
-		Save:       "Сохранить",
-		Restart:    "Заполнить заново",
-		Cancel:     "Отмена",
-		NoDate:     "Без даты",
-		Edit:       "Изменить",
-		Pause:      "Пауза",
-		Unpause:    "Снять паузу",
-		CancelText: "Отменить курс",
-		BackToList: "Назад к списку",
-		Resume:     "Возобновить",
-		BackToArch: "Назад в архив",
-		Archive:    "Архив",
+		Next:       nextLabel,
+		Skip:       skipLabel,
+		Done:       emojiNext + " Готово",
+		EveryDay:   "📅 Каждый день",
+		Save:       "💾 Сохранить",
+		Restart:    "🔄 Заполнить заново",
+		Cancel:     cancelLabel,
+		NoDate:     emojiNoDate + " Без даты",
+		Edit:       emojiEdit + " Изменить",
+		Pause:      emojiPause + " Пауза",
+		Unpause:    emojiResume + " Снять паузу",
+		CancelText: "🛑 Отменить курс",
+		BackToList: emojiBack + " Назад к списку",
+		Resume:     emojiResume + " Возобновить",
+		BackToArch: emojiBack + " Назад в архив",
+		Archive:    emojiArchive + " Архив",
 		Back:       backLabel,
-		PrevPage:   "‹ Назад",
-		NextPage:   "Далее ›",
 
-		LeadDefaultFmt: "По умолчанию (%s)",
-		LeadCustom:     "Свои интервалы",
+		LeadDefaultFmt: "⏰ По умолчанию (%s)",
+		LeadCustom:     emojiEdit + " Свои интервалы",
+		MedRowFmt:      "💊 %s",
 
 		SummaryNameFmt:        "Название: %s",
 		SummaryNoteFmt:        "Заметка: %s",
@@ -187,9 +185,10 @@ func WizardRU() WizardTexts {
 		StatusFmt:             "Статус: %s",
 		TimeLineFmt:           "• %s",
 		TimeLineDoseFmt:       "• %s — %s",
-		TimeRemoveFmt:         "✕ %s",
-		TimeRemoveDoseFmt:     "✕ %s — %s",
-		DaySelectedFmt:        "● %s",
+		TimeRemoveFmt:         "❌ %s",
+		TimeRemoveDoseFmt:     "❌ %s — %s",
+		DaySelectedFmt:        "✅ %s",
+		DayUnselectedFmt:      "⬜ %s",
 		EndInclusiveFmt:       "%s (включительно)",
 		Endless:               "бессрочно",
 		DateNotSet:            "не задано",
@@ -264,7 +263,7 @@ func (t WizardTexts) DayLabel(name string, selected bool) string {
 		return fmt.Sprintf(t.DaySelectedFmt, name)
 	}
 
-	return name
+	return fmt.Sprintf(t.DayUnselectedFmt, name)
 }
 
 func (t WizardTexts) DaysValue(med domain.Medication) string {

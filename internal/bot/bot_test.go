@@ -55,7 +55,8 @@ func TestOnboardingByButton(t *testing.T) {
 		}
 
 		row := zones.Inline[index]
-		if len(row) != 1 || row[0].Text != want || row[0].CallbackData != messages.CBOnboardZone(entry.ZoneID) {
+		if len(row) != 1 || row[0].Text != "📍 "+want ||
+			row[0].CallbackData != messages.CBOnboardZone(entry.ZoneID) {
 			t.Fatalf("zone row %d = %+v, want %q", index, row, want)
 		}
 	}
@@ -79,7 +80,7 @@ func TestOnboardingByButton(t *testing.T) {
 		t.Fatalf("search results %+v do not offer Yekaterinburg", results.Inline)
 	}
 
-	if want := "Екатеринбург (UTC +5)"; found.Text != want {
+	if want := "📍 Екатеринбург (UTC +5)"; found.Text != want {
 		t.Fatalf("search result text = %q, want %q", found.Text, want)
 	}
 
@@ -225,7 +226,7 @@ func TestMenuLabelsRunTheirCommands(t *testing.T) {
 	}
 
 	tb.Do(tb.Say(tb.ChatID, messages.MenuSettings))
-	if text := lastSent(t, tb).Text; !strings.Contains(text, messages.CoreRU().SettingsZoneButton) {
+	if text := lastSent(t, tb).Text; !strings.Contains(text, messages.CoreRU().SettingsTitle) {
 		t.Fatalf("settings label answer = %q", text)
 	}
 }

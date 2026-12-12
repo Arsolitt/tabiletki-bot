@@ -25,6 +25,7 @@ type CoreTexts struct {
 	ZoneSearchPrompt    string
 	ZoneNoResults       string
 	ZoneConfirmFmt      string
+	ZonePickFmt         string
 	OtherCity           string
 	YesRight            string
 	ChooseOther         string
@@ -32,21 +33,22 @@ type CoreTexts struct {
 	Cancel              string
 	LeadPrompt          string
 	LeadBad             string
+	LeadChoiceFmt       string
 	OnboardDone         string
 	SettingsTitle       string
 	SettingsZoneFmt     string
 	SettingsNowFmt      string
 	SettingsLeadFmt     string
+	LeadButtonFmt       string
 	SettingsZoneButton  string
 	SettingsResetButton string
 	Saved               string
 	HistoryTitle        string
 	HistoryEmpty        string
-	HistoryLineFmt      string
-	OutcomeTaken        string
-	OutcomeTakenLate    string
-	OutcomeSkipped      string
-	OutcomeMissed       string
+	HistoryTakenFmt     string
+	HistoryLateFmt      string
+	HistorySkippedFmt   string
+	HistoryMissedFmt    string
 	AdherenceTitle      string
 	AdherenceFmt        string
 	Help                string
@@ -70,34 +72,36 @@ func CoreRU() CoreTexts {
 		ZoneSearchPrompt:    "Введите ближайший город, например «Екатеринбург» или «Berlin»:",
 		ZoneNoResults:       "Ничего не найдено. Попробуйте другое написание.",
 		ZoneConfirmFmt:      "%s — сейчас %s. Верно?",
-		OtherCity:           "Другой город",
-		YesRight:            "Да, верно",
-		ChooseOther:         "Выбрать другой",
-		Back:                "Назад",
-		Cancel:              "Отмена",
+		ZonePickFmt:         "📍 %s",
+		OtherCity:           "🔍 Другой город",
+		YesRight:            "✅ Да, верно",
+		ChooseOther:         "🔄 Выбрать другой",
+		Back:                backLabel,
+		Cancel:              cancelLabel,
 		LeadPrompt:          leadPromptText,
 		LeadBad:             "Не понял. Укажите время в минутах: 15, 30 или 1ч.",
+		LeadChoiceFmt:       "⏰ %s",
 		OnboardDone:         "Готово! Можно добавить первое лекарство.",
 		SettingsTitle:       "Настройки",
 		SettingsZoneFmt:     "Часовой пояс: %s",
 		SettingsNowFmt:      "Сейчас у вас %s",
 		SettingsLeadFmt:     "Напоминать заранее: %s",
-		SettingsZoneButton:  "Часовой пояс",
-		SettingsResetButton: "Удалить все данные",
+		LeadButtonFmt:       "⏰ Напоминать заранее: %s",
+		SettingsZoneButton:  "🌐 Часовой пояс",
+		SettingsResetButton: emojiDelete + " Удалить все данные",
 		Saved:               "Настройки сохранены.",
 		HistoryTitle:        "Приёмы за последние 7 дней",
 		HistoryEmpty:        "За последние 7 дней приёмов не было.",
-		HistoryLineFmt:      "%s — %s: %s",
-		OutcomeTaken:        "принято",
-		OutcomeTakenLate:    "принято позже",
-		OutcomeSkipped:      "пропущено",
-		OutcomeMissed:       "пропущено",
+		HistoryTakenFmt:     "✅ %s — %s",
+		HistoryLateFmt:      "✅ %s — %s (с опозданием)",
+		HistorySkippedFmt:   emojiSkipped + " %s — %s",
+		HistoryMissedFmt:    "❌ %s — %s",
 		AdherenceTitle:      "Выполнение за 7 дней",
 		AdherenceFmt:        "%s: %d%% (%d из %d)",
 		Help:                helpText(),
 		Privacy:             privacyText(),
 		ResetPrompt:         "Удалить все данные? Профиль, лекарства и история исчезнут безвозвратно.",
-		ResetYes:            "Да, удалить всё",
+		ResetYes:            emojiDelete + " Да, удалить всё",
 		ResetDone:           "Все данные удалены. Нажмите /start, чтобы начать заново.",
 		CancelDone:          "Действие отменено.",
 		CancelNothing:       "Нечего отменять.",

@@ -581,7 +581,10 @@ func (b *Bot) searchZones(ctx context.Context, msg telego.Message, flow zoneFlow
 			return err
 		}
 
-		rows = append(rows, []domain.Button{{Text: label, CallbackData: flow.pick(entry.ZoneID)}})
+		rows = append(rows, []domain.Button{{
+			Text:         fmt.Sprintf(b.texts.ZonePickFmt, label),
+			CallbackData: flow.pick(entry.ZoneID),
+		}})
 	}
 
 	rows = append(rows, []domain.Button{{Text: b.texts.Back, CallbackData: flow.back()}})
@@ -620,7 +623,10 @@ func (b *Bot) zoneRows(flow zoneFlow) ([][]domain.Button, error) {
 			return nil, err
 		}
 
-		rows = append(rows, []domain.Button{{Text: label, CallbackData: flow.pick(entry.ZoneID)}})
+		rows = append(rows, []domain.Button{{
+			Text:         fmt.Sprintf(b.texts.ZonePickFmt, label),
+			CallbackData: flow.pick(entry.ZoneID),
+		}})
 	}
 
 	rows = append(rows, []domain.Button{{Text: b.texts.OtherCity, CallbackData: flow.search()}})
@@ -641,7 +647,10 @@ func (b *Bot) leadRows(flow zoneFlow) [][]domain.Button {
 		row := make([]domain.Button, 0, end-start)
 
 		for _, minutes := range choices[start:end] {
-			row = append(row, domain.Button{Text: messages.FormatLeadRU(minutes), CallbackData: flow.lead(minutes)})
+			row = append(row, domain.Button{
+				Text:         fmt.Sprintf(b.texts.LeadChoiceFmt, messages.FormatLeadRU(minutes)),
+				CallbackData: flow.lead(minutes),
+			})
 		}
 
 		rows = append(rows, row)

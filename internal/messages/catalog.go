@@ -3,10 +3,10 @@ package messages
 import "github.com/Arsolitt/tabiletki_bot/internal/domain"
 
 const (
-	MenuAddMed   = "Добавить лекарство"
-	MenuMyMeds   = "Мои лекарства"
-	MenuHistory  = "История"
-	MenuSettings = "Настройки"
+	MenuAddMed   = "➕ Добавить лекарство"
+	MenuMyMeds   = "💊 Мои лекарства"
+	MenuHistory  = "🕘 История"
+	MenuSettings = emojiSettings + " Настройки"
 )
 
 func Commands() []domain.Command {

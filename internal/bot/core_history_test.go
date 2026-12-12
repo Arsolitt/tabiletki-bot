@@ -19,7 +19,7 @@ const (
 	historyTestMorning      = 9
 	historyTestEvening      = 21
 	historyTestNameFmt      = "Препарат номер %02d"
-	historyTestClockFmt     = "09:00 — Препарат номер %02d: принято"
+	historyTestClockFmt     = "✅ 09:00 — Препарат номер %02d"
 	historyTestAdherenceFmt = "Препарат номер %02d: 100%% (%d из %d)"
 	historyTestDays         = historyDays * historyTestDoses
 )
