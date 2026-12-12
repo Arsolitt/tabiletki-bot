@@ -2,8 +2,10 @@ package messages
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/Arsolitt/tabiletki_bot/internal/domain"
 )
@@ -363,6 +365,65 @@ func TestReminderButtons(t *testing.T) {
 
 		if rows := texts.Buttons(msg); rows != nil {
 			t.Errorf("Buttons() = %+v, want nil", rows)
+		}
+	})
+}
+
+func TestReminderConfirmRowsFitTelegramLimit(t *testing.T) {
+	texts := ReminderRU()
+
+	cases := []struct {
+		name string
+		med  string
+	}{
+		{name: "cyrillic name at limit", med: strings.Repeat("я", domain.MaxMedNameRunes)},
+		{
+			name: "astral emoji name at limit",
+			med: strings.Repeat("😀", domain.MaxMedNameRunes/2) +
+				strings.Repeat("я", domain.MaxMedNameRunes/2),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := reminderTestMessage(domain.ReminderFinal, []domain.ReminderMessageItem{
+				{IntakeID: 11, Position: 1, MedName: tc.med, IntakeStatus: domain.IntakeNotified},
+			})
+
+			rows := texts.ConfirmRows(msg)
+			if len(rows) != 1 || len(rows[0]) != 1 {
+				t.Fatalf("confirm rows = %+v, want one button", rows)
+			}
+
+			button := rows[0][0]
+			if units := len(utf16.Encode([]rune(button.Text))); units > 64 {
+				t.Fatalf("button text %q is %d UTF-16 units, want at most 64", button.Text, units)
+			}
+
+			full := "✓ " + tc.med
+			clipped := strings.TrimSuffix(button.Text, "…")
+			if clipped == button.Text {
+				t.Fatalf("button text %q is not truncated", button.Text)
+			}
+
+			if !strings.HasPrefix(full, clipped) {
+				t.Fatalf("button text %q does not keep a whole-rune prefix of %q", clipped, full)
+			}
+
+			if button.CallbackData != CBReminderOK(500, 11) {
+				t.Errorf("callback data = %q, want the intake callback", button.CallbackData)
+			}
+		})
+	}
+
+	t.Run("short name unchanged", func(t *testing.T) {
+		msg := reminderTestMessage(domain.ReminderFinal, []domain.ReminderMessageItem{
+			{IntakeID: 11, Position: 1, MedName: "Аторвастатин", IntakeStatus: domain.IntakeNotified},
+		})
+
+		rows := texts.ConfirmRows(msg)
+		if got := rows[0][0].Text; got != "✓ Аторвастатин" {
+			t.Errorf("button text = %q, want the untouched label", got)
 		}
 	})
 }

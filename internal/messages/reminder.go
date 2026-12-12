@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/Arsolitt/tabiletki_bot/internal/domain"
 )
@@ -19,6 +20,9 @@ const (
 	noteIndent          = "  "
 	lineSeparator       = "\n"
 	lineOverhead        = 2
+	// Telegram counts inline button text in UTF-16 code units.
+	buttonTextLimit = 64
+	buttonEllipsis  = "…"
 )
 
 type ReminderTexts struct {
@@ -135,16 +139,7 @@ func (t ReminderTexts) Render(msg domain.ReminderMessage, loc *time.Location) st
 }
 
 func (t ReminderTexts) Buttons(msg domain.ReminderMessage) [][]domain.Button {
-	var rows [][]domain.Button
-
-	for _, item := range msg.Items {
-		if item.IntakeStatus.IsOpen() || item.IntakeStatus == domain.IntakeMissed {
-			rows = append(rows, []domain.Button{{
-				Text:         fmt.Sprintf(t.Confirm, item.MedName),
-				CallbackData: CBReminderOK(msg.ID, item.IntakeID),
-			}})
-		}
-	}
+	rows := t.ConfirmRows(msg)
 
 	open := msg.OpenItems()
 	if len(open) == 0 {
@@ -167,6 +162,21 @@ func (t ReminderTexts) Buttons(msg domain.ReminderMessage) [][]domain.Button {
 	return rows
 }
 
+func (t ReminderTexts) ConfirmRows(msg domain.ReminderMessage) [][]domain.Button {
+	var rows [][]domain.Button
+
+	for _, item := range msg.Items {
+		if item.IntakeStatus.IsOpen() || item.IntakeStatus == domain.IntakeMissed {
+			rows = append(rows, []domain.Button{{
+				Text:         t.confirmButton(item.MedName),
+				CallbackData: CBReminderOK(msg.ID, item.IntakeID),
+			}})
+		}
+	}
+
+	return rows
+}
+
 func (t ReminderTexts) SnoozeButtons(msgID int64) [][]domain.Button {
 	return [][]domain.Button{
 		{
@@ -178,6 +188,49 @@ func (t ReminderTexts) SnoozeButtons(msgID int64) [][]domain.Button {
 			{Text: t.Back, CallbackData: CBReminderBack(msgID)},
 		},
 	}
+}
+
+func (t ReminderTexts) confirmButton(name string) string {
+	label := fmt.Sprintf(t.Confirm, name)
+	if buttonUnits(label) <= buttonTextLimit {
+		return label
+	}
+
+	var b strings.Builder
+	b.Grow(len(label))
+	units := 0
+
+	for _, r := range label {
+		width := buttonRuneUnits(r)
+		// The ellipsis reserves its own code unit inside the limit.
+		if units+width > buttonTextLimit-1 {
+			break
+		}
+
+		b.WriteRune(r)
+		units += width
+	}
+
+	b.WriteString(buttonEllipsis)
+
+	return b.String()
+}
+
+func buttonUnits(s string) int {
+	units := 0
+	for _, r := range s {
+		units += buttonRuneUnits(r)
+	}
+
+	return units
+}
+
+func buttonRuneUnits(r rune) int {
+	if width := utf16.RuneLen(r); width > 0 {
+		return width
+	}
+
+	return 1
 }
 
 func (t ReminderTexts) itemLine(item domain.ReminderMessageItem, scheduledAt time.Time, loc *time.Location) string {

@@ -56,6 +56,12 @@ func (b *Bot) reminderCallback(
 		return b.toast(ctx, q.ID, texts.ToastStale)
 	}
 
+	// Early reminders carry confirm rows and Skip only, so snoozing is not offered.
+	if msg.Kind == domain.ReminderEarly &&
+		(action.Kind == reminderKindSnooze || action.Kind == reminderKindSnoozeFor) {
+		return b.toast(ctx, q.ID, texts.ToastStale)
+	}
+
 	switch action.Kind {
 	case reminderKindOK:
 		return b.reminderConfirm(ctx, q, texts, msg, action.Arg)
@@ -132,15 +138,24 @@ func (b *Bot) reminderCloseOpen(
 
 	ids := rcIntakeIDs(open)
 	now := b.now()
+	closed := make([]int64, 0, len(ids))
 
 	for _, id := range ids {
 		if _, err := b.store.CloseIntake(ctx, msg.ChatID, id, to, now); err != nil {
+			if errors.Is(err, domain.ErrInvalidTransition) {
+				continue
+			}
+
 			return err
 		}
+
+		closed = append(closed, id)
 	}
 
-	if err := b.rcRedraw(ctx, ids); err != nil {
-		return err
+	if len(closed) > 0 {
+		if err := b.rcRedraw(ctx, closed); err != nil {
+			return err
+		}
 	}
 
 	return b.toast(ctx, q.ID, toast)
@@ -196,7 +211,7 @@ func (b *Bot) reminderPostpone(
 		return err
 	}
 
-	if err := b.edit(ctx, msg.ChatID, msg.TelegramMessageID, text, rcConfirmRows(texts, msg)); err != nil {
+	if err := b.edit(ctx, msg.ChatID, msg.TelegramMessageID, text, texts.ConfirmRows(msg)); err != nil {
 		return err
 	}
 
@@ -246,21 +261,6 @@ func (b *Bot) rcRedraw(ctx context.Context, intakeIDs []int64) error {
 	}
 
 	return b.redrawReminders(ctx, messageIDs)
-}
-
-func rcConfirmRows(texts messages.ReminderTexts, msg domain.ReminderMessage) [][]domain.Button {
-	var rows [][]domain.Button
-
-	for _, item := range msg.Items {
-		if item.IntakeStatus.IsOpen() || item.IntakeStatus == domain.IntakeMissed {
-			rows = append(rows, []domain.Button{{
-				Text:         fmt.Sprintf(texts.Confirm, item.MedName),
-				CallbackData: messages.CBReminderOK(msg.ID, item.IntakeID),
-			}})
-		}
-	}
-
-	return rows
 }
 
 func rcHasIntake(msg domain.ReminderMessage, intakeID int64) bool {

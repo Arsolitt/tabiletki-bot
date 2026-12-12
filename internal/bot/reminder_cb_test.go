@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mymmrac/telego"
+
 	"github.com/Arsolitt/tabiletki_bot/internal/domain"
 	"github.com/Arsolitt/tabiletki_bot/internal/messages"
 	"github.com/Arsolitt/tabiletki_bot/internal/storage"
@@ -63,14 +65,26 @@ func rcIntake(
 ) domain.Intake {
 	t.Helper()
 
-	now := tb.now()
+	return rcIntakeAt(t, tb, med, hour, tb.now(), status, missedAt)
+}
+
+func rcIntakeAt(
+	t *testing.T,
+	tb *testBot,
+	med domain.Medication,
+	hour int,
+	scheduledAt time.Time,
+	status domain.IntakeStatus,
+	missedAt *time.Time,
+) domain.Intake {
+	t.Helper()
 
 	intake, err := tb.Store.EnsureIntake(context.Background(), domain.Intake{
 		ChatID:       med.ChatID,
 		MedicationID: med.ID,
-		LocalDate:    domain.LocalDateIn(now, moscow(t)),
+		LocalDate:    domain.LocalDateIn(tb.now(), moscow(t)),
 		Clock:        domain.LocalTime{Hour: hour},
-		ScheduledAt:  now,
+		ScheduledAt:  scheduledAt,
 		Status:       status,
 		MissedAt:     missedAt,
 	})
@@ -82,6 +96,18 @@ func rcIntake(
 }
 
 func rcMessage(t *testing.T, tb *testBot, telegramID int, intakes ...domain.Intake) rcSeed {
+	t.Helper()
+
+	return rcMessageWithKind(t, tb, domain.ReminderFinal, telegramID, intakes...)
+}
+
+func rcMessageWithKind(
+	t *testing.T,
+	tb *testBot,
+	kind domain.ReminderKind,
+	telegramID int,
+	intakes ...domain.Intake,
+) rcSeed {
 	t.Helper()
 
 	ctx := context.Background()
@@ -106,7 +132,7 @@ func rcMessage(t *testing.T, tb *testBot, telegramID int, intakes ...domain.Inta
 
 	id, err := tb.Store.CreateReminderMessage(ctx, domain.ReminderMessage{
 		ChatID:      first.ChatID,
-		Kind:        domain.ReminderFinal,
+		Kind:        kind,
 		IntakeClock: first.Clock,
 		ScheduledAt: first.ScheduledAt,
 		LeadMinutes: fixtureLead,
@@ -120,7 +146,7 @@ func rcMessage(t *testing.T, tb *testBot, telegramID int, intakes ...domain.Inta
 		MessageID:  id,
 		TelegramID: telegramID,
 		SentAt:     now,
-		Kind:       domain.ReminderFinal,
+		Kind:       kind,
 		IntakeIDs:  rcIntakeIDsOf(intakes),
 		Cutoff:     now.Add(domain.RepeatInterval),
 	})
@@ -671,6 +697,97 @@ func TestReminderRedrawsEveryMessageOfIntake(t *testing.T) {
 
 	if len(seen) != 2 || !seen[rcTelegramID] || !seen[rcSecondTelegramID] {
 		t.Fatalf("redrawn messages = %v, want both %d and %d", seen, rcTelegramID, rcSecondTelegramID)
+	}
+}
+
+func TestReminderEarlyRejectsSnooze(t *testing.T) {
+	cases := []struct {
+		data func(rcSeed) string
+		name string
+	}{
+		{name: "snooze menu", data: func(seed rcSeed) string { return messages.CBReminderSnooze(seed.MessageID) }},
+		{name: "snooze duration", data: func(seed rcSeed) string {
+			return messages.CBReminderSnoozeFor(seed.MessageID, rcTen)
+		}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tb := rcBot(t)
+			texts := messages.ReminderRU()
+
+			med := rcMedication(t, tb, "Метформин", rcFirstHour)
+			intake := rcIntake(t, tb, med, rcFirstHour, domain.IntakePending, nil)
+			seed := rcMessageWithKind(t, tb, domain.ReminderEarly, rcTelegramID, intake)
+
+			tb.Do(tb.Press(tb.ChatID, seed.TelegramID, tc.data(seed)))
+
+			requireToasts(t, tb, texts.ToastStale)
+
+			if edits := tb.Edits(); len(edits) != 0 {
+				t.Fatalf("edits = %+v, want none", edits)
+			}
+
+			if sent := tb.Sent(); len(sent) != 0 {
+				t.Fatalf("sent = %+v, want none", sent)
+			}
+
+			if after := rcIntakeAfter(t, tb, intake.ID); after.Status != domain.IntakePending {
+				t.Fatalf("intake = %+v, want unchanged", after)
+			}
+
+			if due := rcDue(t, tb, tb.now().Add(2*time.Hour)); len(due) != 0 {
+				t.Fatalf("reminders = %+v, want none", due)
+			}
+		})
+	}
+}
+
+func TestReminderSkipRedrawsWhenItemBecameMissed(t *testing.T) {
+	tb := rcBot(t)
+	texts := messages.ReminderRU()
+	now := tb.now()
+
+	stale := rcMedication(t, tb, "Метформин", rcFirstHour)
+	kept := rcMedication(t, tb, "Аторвастатин", rcSecondHour)
+	staleIntake := rcIntakeAt(t, tb, stale, rcFirstHour, now, domain.IntakePending, nil)
+	keptIntake := rcIntakeAt(t, tb, kept, rcSecondHour, now.Add(24*time.Hour), domain.IntakePending, nil)
+	seed := rcMessageWithKind(t, tb, domain.ReminderEarly, rcTelegramID, staleIntake, keptIntake)
+	snapshot := rcMessageAt(t, tb, seed.MessageID)
+
+	if _, err := tb.Store.MarkOverdueIntakesMissed(context.Background(), now.Add(13*time.Hour)); err != nil {
+		t.Fatalf("mark overdue intakes missed: %v", err)
+	}
+
+	if after := rcIntakeAfter(t, tb, staleIntake.ID); after.Status != domain.IntakeMissed {
+		t.Fatalf("overdue intake = %+v, want missed", after)
+	}
+
+	err := tb.reminderCloseOpen(
+		context.Background(),
+		telego.CallbackQuery{ID: callbackQueryID},
+		texts,
+		snapshot,
+		domain.IntakeSkipped,
+		texts.ToastSkipped,
+	)
+	if err != nil {
+		t.Fatalf("close open items: %v", err)
+	}
+
+	requireToasts(t, tb, texts.ToastSkipped)
+
+	if after := rcIntakeAfter(t, tb, keptIntake.ID); after.Status != domain.IntakeSkipped {
+		t.Fatalf("remaining intake = %+v, want skipped", after)
+	}
+
+	edit := rcSingleEdit(t, tb, rcTelegramID)
+	if !strings.Contains(edit.Text, fmt.Sprintf(texts.ItemMissed, stale.Name)) {
+		t.Fatalf("redrawn text %q has no missed line for %q", edit.Text, stale.Name)
+	}
+
+	if !strings.Contains(edit.Text, fmt.Sprintf(texts.ItemSkipped, kept.Name)) {
+		t.Fatalf("redrawn text %q has no skipped line for %q", edit.Text, kept.Name)
 	}
 }
 
