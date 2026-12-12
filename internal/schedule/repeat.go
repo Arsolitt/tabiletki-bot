@@ -6,18 +6,16 @@ import (
 	"github.com/Arsolitt/tabiletki_bot/internal/domain"
 )
 
-const repeatCount = 3
-
 func RepeatTimes(scheduledAt time.Time, finalLeadMinutes int) []time.Time {
 	first := scheduledAt
 	if finalLeadMinutes == 0 {
 		first = scheduledAt.Add(domain.RepeatInterval)
 	}
 
-	times := make([]time.Time, 0, repeatCount)
+	times := make([]time.Time, 0, domain.MaxRepeats)
 	at := first
 
-	for range repeatCount {
+	for range domain.MaxRepeats {
 		times = append(times, at)
 		at = at.Add(domain.RepeatInterval)
 	}
