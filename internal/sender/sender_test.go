@@ -434,6 +434,42 @@ func TestSendWithoutBlockedHandlerStillFails(t *testing.T) {
 	}
 }
 
+func TestSetCommandsForbiddenIsNotABlockedUser(t *testing.T) {
+	server := fakeapi.New(t)
+	blocked := make(chan int64, 1)
+	s := newSender(t, server, sender.Options{
+		OnBlocked: func(_ context.Context, chatID int64) { blocked <- chatID },
+	})
+
+	server.FailNext(fakeapi.ScriptedError{
+		Method:      "setMyCommands",
+		Description: "Forbidden: bot is not a member of the channel chat",
+		Code:        http.StatusForbidden,
+	})
+
+	err := s.SetCommands(t.Context(), []domain.Command{{Name: "start", Description: "Начать"}})
+	if err == nil {
+		t.Fatal("set commands succeeded on a forbidden answer")
+	}
+	if errors.Is(err, sender.ErrUserBlocked) {
+		t.Fatalf("error = %v, want no ErrUserBlocked", err)
+	}
+
+	var apiErr *telegoapi.Error
+	if !errors.As(err, &apiErr) || apiErr.ErrorCode != http.StatusForbidden {
+		t.Fatalf("error = %v, want the forbidden api error", err)
+	}
+	if !strings.Contains(err.Error(), "setMyCommands") {
+		t.Fatalf("error = %v, want the method name", err)
+	}
+
+	select {
+	case chatID := <-blocked:
+		t.Fatalf("blocked handler called for chat %d", chatID)
+	default:
+	}
+}
+
 func TestEditIgnoresBenignFailures(t *testing.T) {
 	descriptions := map[string]string{
 		"not modified": "Bad Request: message is not modified: specified new message content and reply markup " +

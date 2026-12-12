@@ -179,7 +179,7 @@ func (s *Sender) perform(
 			return 0, nil
 		}
 		if apiErr.ErrorCode == http.StatusForbidden {
-			return 0, s.blocked(ctx, method, chatID, paced)
+			return 0, s.blocked(ctx, method, chatID, err, paced)
 		}
 		if apiErr.ErrorCode != http.StatusTooManyRequests {
 			return 0, methodError(method, err)
@@ -201,10 +201,12 @@ func (s *Sender) paceIf(ctx context.Context, chatID int64, paced bool) error {
 	return s.pace(ctx, chatID)
 }
 
-func (s *Sender) blocked(ctx context.Context, method string, chatID int64, paced bool) error {
-	if paced {
-		s.reportBlocked(ctx, chatID)
+func (s *Sender) blocked(ctx context.Context, method string, chatID int64, apiErr error, paced bool) error {
+	if !paced {
+		return methodError(method, apiErr)
 	}
+
+	s.reportBlocked(ctx, chatID)
 
 	return methodError(method, ErrUserBlocked)
 }
