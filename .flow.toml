@@ -1,0 +1,8 @@
+[gates]
+fast = [
+  { name = "gofmt", run = 'test -z "$(gofmt -l .)"', timeout_sec = 120 },
+  { name = "build", run = "go build ./...", timeout_sec = 180 },
+  { name = "vet", run = "go vet ./...", timeout_sec = 180 },
+  { name = "lint", run = "golangci-lint run ./...", timeout_sec = 300 },
+  { name = "test", run = "go test -race ./...", timeout_sec = 300 },
+]
