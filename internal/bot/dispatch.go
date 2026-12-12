@@ -20,6 +20,8 @@ const (
 	entityCommandOffset = 0
 )
 
+type answeredCallbackKey struct{}
+
 func (b *Bot) handleMessage(ctx context.Context, msg telego.Message) error {
 	if msg.Chat.Type != telego.ChatTypePrivate {
 		return nil
@@ -75,7 +77,18 @@ func (b *Bot) handleCallback(ctx context.Context, q telego.CallbackQuery) error 
 		return b.stale(ctx, q.ID)
 	}
 
-	return b.callbackFailure(ctx, q.ID, handler(ctx, q, chatID, messageID))
+	answered := false
+	ctx = context.WithValue(ctx, answeredCallbackKey{}, &answered)
+
+	if err := handler(ctx, q, chatID, messageID); err != nil {
+		return b.callbackFailure(ctx, q.ID, err)
+	}
+
+	if answered {
+		return nil
+	}
+
+	return b.toast(ctx, q.ID, "")
 }
 
 func (b *Bot) runStep(ctx context.Context, msg telego.Message, d domain.Dialog) error {

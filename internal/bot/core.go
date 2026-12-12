@@ -54,7 +54,15 @@ func (b *Bot) edit(ctx context.Context, chatID int64, messageID int, text string
 }
 
 func (b *Bot) toast(ctx context.Context, callbackID, text string) error {
-	return b.sender.AnswerCallback(ctx, callbackID, text)
+	if err := b.sender.AnswerCallback(ctx, callbackID, text); err != nil {
+		return err
+	}
+
+	if answered, ok := ctx.Value(answeredCallbackKey{}).(*bool); ok {
+		*answered = true
+	}
+
+	return nil
 }
 
 func (b *Bot) location(user domain.User) (*time.Location, error) {
