@@ -21,7 +21,6 @@ const (
 	callbackHome        = "home"
 
 	zoneSearchLimit    = 8
-	zonesPerRow        = 2
 	leadRowSize        = 2
 	leadShortMinutes   = 5
 	leadQuarter        = 15
@@ -169,7 +168,12 @@ func (b *Bot) openSettingsZone(
 		return err
 	}
 
-	return b.edit(ctx, chatID, messageID, b.texts.ZonePrompt, b.zoneRows(flow))
+	rows, err := b.zoneRows(flow)
+	if err != nil {
+		return err
+	}
+
+	return b.edit(ctx, chatID, messageID, b.texts.ZonePrompt, rows)
 }
 
 func (b *Bot) openSettingsLead(
@@ -247,7 +251,12 @@ func (b *Bot) backToZones(
 		return err
 	}
 
-	return b.edit(ctx, chatID, messageID, b.texts.ZonePrompt, b.zoneRows(flow))
+	rows, err := b.zoneRows(flow)
+	if err != nil {
+		return err
+	}
+
+	return b.edit(ctx, chatID, messageID, b.texts.ZonePrompt, rows)
 }
 
 func (b *Bot) saveOnboardZone(
@@ -462,7 +471,12 @@ func (b *Bot) savedText(text string) string {
 }
 
 func (b *Bot) onboardZoneStep(ctx context.Context, msg telego.Message, _ domain.Dialog) error {
-	return b.sendInline(ctx, msg.Chat.ID, b.texts.OnboardIntro, b.zoneRows(onboardFlow()))
+	rows, err := b.zoneRows(onboardFlow())
+	if err != nil {
+		return err
+	}
+
+	return b.sendInline(ctx, msg.Chat.ID, b.texts.OnboardIntro, rows)
 }
 
 func (b *Bot) onboardSearchStep(ctx context.Context, msg telego.Message, _ domain.Dialog) error {
@@ -474,7 +488,12 @@ func (b *Bot) onboardConfirmStep(ctx context.Context, msg telego.Message, _ doma
 }
 
 func (b *Bot) settingsZoneStep(ctx context.Context, msg telego.Message, _ domain.Dialog) error {
-	return b.sendInline(ctx, msg.Chat.ID, b.texts.ZonePrompt, b.zoneRows(settingsFlow()))
+	rows, err := b.zoneRows(settingsFlow())
+	if err != nil {
+		return err
+	}
+
+	return b.sendInline(ctx, msg.Chat.ID, b.texts.ZonePrompt, rows)
 }
 
 func (b *Bot) settingsSearchStep(ctx context.Context, msg telego.Message, _ domain.Dialog) error {
@@ -557,7 +576,12 @@ func (b *Bot) searchZones(ctx context.Context, msg telego.Message, flow zoneFlow
 
 	rows := make([][]domain.Button, 0, len(entries)+1)
 	for _, entry := range entries {
-		rows = append(rows, []domain.Button{{Text: entry.CityRU, CallbackData: flow.pick(entry.ZoneID)}})
+		label, err := tz.Label(entry, b.now())
+		if err != nil {
+			return err
+		}
+
+		rows = append(rows, []domain.Button{{Text: label, CallbackData: flow.pick(entry.ZoneID)}})
 	}
 
 	rows = append(rows, []domain.Button{{Text: b.texts.Back, CallbackData: flow.back()}})
@@ -570,7 +594,12 @@ func (b *Bot) zonesAgain(ctx context.Context, msg telego.Message, flow zoneFlow)
 		return err
 	}
 
-	return b.sendInline(ctx, msg.Chat.ID, b.texts.ZonePrompt, b.zoneRows(flow))
+	rows, err := b.zoneRows(flow)
+	if err != nil {
+		return err
+	}
+
+	return b.sendInline(ctx, msg.Chat.ID, b.texts.ZonePrompt, rows)
 }
 
 func (b *Bot) resetDialog(ctx context.Context, chatID int64, state domain.DialogState) error {
@@ -581,19 +610,17 @@ func (b *Bot) resetDialog(ctx context.Context, chatID int64, state domain.Dialog
 	return b.saveDialog(ctx, chatID, state, "")
 }
 
-func (b *Bot) zoneRows(flow zoneFlow) [][]domain.Button {
+func (b *Bot) zoneRows(flow zoneFlow) ([][]domain.Button, error) {
 	entries := tz.Popular()
-	rows := make([][]domain.Button, 0, len(entries)/zonesPerRow+1)
+	rows := make([][]domain.Button, 0, len(entries)+1)
 
-	for start := 0; start < len(entries); start += zonesPerRow {
-		end := min(start+zonesPerRow, len(entries))
-		row := make([]domain.Button, 0, end-start)
-
-		for _, entry := range entries[start:end] {
-			row = append(row, domain.Button{Text: entry.CityRU, CallbackData: flow.pick(entry.ZoneID)})
+	for _, entry := range entries {
+		label, err := tz.Label(entry, b.now())
+		if err != nil {
+			return nil, err
 		}
 
-		rows = append(rows, row)
+		rows = append(rows, []domain.Button{{Text: label, CallbackData: flow.pick(entry.ZoneID)}})
 	}
 
 	rows = append(rows, []domain.Button{{Text: b.texts.OtherCity, CallbackData: flow.search()}})
@@ -602,7 +629,7 @@ func (b *Bot) zoneRows(flow zoneFlow) [][]domain.Button {
 		rows = append(rows, []domain.Button{{Text: b.texts.Back, CallbackData: flow.home()}})
 	}
 
-	return rows
+	return rows, nil
 }
 
 func (b *Bot) leadRows(flow zoneFlow) [][]domain.Button {

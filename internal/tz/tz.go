@@ -10,6 +10,11 @@ import (
 	"time"
 )
 
+const (
+	secondsPerHour   = 3600
+	secondsPerMinute = 60
+)
+
 type Entry struct {
 	ZoneID string
 	CityRU string
@@ -87,6 +92,33 @@ func LoadLocation(zoneID string) (*time.Location, error) {
 		return nil, fmt.Errorf("load time zone %q: %w", zoneID, err)
 	}
 	return location, nil
+}
+
+func Label(entry Entry, now time.Time) (string, error) {
+	location, err := LoadLocation(entry.ZoneID)
+	if err != nil {
+		return "", err
+	}
+
+	_, seconds := now.In(location).Zone()
+
+	return fmt.Sprintf("%s (UTC %s)", entry.CityRU, formatOffset(seconds)), nil
+}
+
+func formatOffset(seconds int) string {
+	sign := "+"
+	if seconds < 0 {
+		sign = "-"
+		seconds = -seconds
+	}
+
+	hours := seconds / secondsPerHour
+	minutes := seconds % secondsPerHour / secondsPerMinute
+	if minutes == 0 {
+		return fmt.Sprintf("%s%d", sign, hours)
+	}
+
+	return fmt.Sprintf("%s%d:%02d", sign, hours, minutes)
 }
 
 func FormatLocalClock(zoneID string, now time.Time) (string, error) {

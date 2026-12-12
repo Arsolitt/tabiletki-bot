@@ -135,8 +135,14 @@ func TestSettingsBackFromZones(t *testing.T) {
 	tb.Do(tb.Cmd(tb.ChatID, "/settings"))
 	tb.Do(tb.Press(tb.ChatID, settingsMessageID, messages.CBSettingsZone()))
 
-	if !hasButton(lastEdit(t, tb).Inline, messages.CBSettingsHome()) {
-		t.Fatalf("settings zone keyboard %+v has no back button", lastEdit(t, tb).Inline)
+	zoneScreen := lastEdit(t, tb)
+	if len(zoneScreen.Inline) != 10 {
+		t.Fatalf("settings zone keyboard rows = %d, want 10", len(zoneScreen.Inline))
+	}
+
+	backRow := zoneScreen.Inline[len(zoneScreen.Inline)-1]
+	if len(backRow) != 1 || backRow[0].CallbackData != messages.CBSettingsHome() {
+		t.Fatalf("settings zone keyboard last row = %+v, want the back button", backRow)
 	}
 
 	tb.Do(tb.Press(tb.ChatID, settingsMessageID, messages.CBSettingsHome()))

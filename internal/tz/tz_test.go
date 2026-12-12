@@ -181,6 +181,71 @@ func TestFormatLocalClock(t *testing.T) {
 	}
 }
 
+func TestLabel(t *testing.T) {
+	tests := []struct {
+		name   string
+		zoneID string
+		now    time.Time
+		want   string
+	}{
+		{
+			name:   "hours east",
+			zoneID: "Europe/Moscow",
+			now:    time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC),
+			want:   "Москва (UTC +3)",
+		},
+		{
+			name:   "half hour east",
+			zoneID: "Asia/Calcutta",
+			now:    time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC),
+			want:   "Калькутта (UTC +5:30)",
+		},
+		{
+			name:   "winter west",
+			zoneID: "America/New_York",
+			now:    time.Date(2026, 1, 12, 12, 0, 0, 0, time.UTC),
+			want:   "Нью-Йорк (UTC -5)",
+		},
+		{
+			name:   "summer west",
+			zoneID: "America/New_York",
+			now:    time.Date(2026, 7, 12, 12, 0, 0, 0, time.UTC),
+			want:   "Нью-Йорк (UTC -4)",
+		},
+		{
+			name:   "zero offset",
+			zoneID: "Atlantic/Reykjavik",
+			now:    time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC),
+			want:   "Рейкьявик (UTC +0)",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			entry, ok := tz.ByZoneID(test.zoneID)
+			if !ok {
+				t.Fatalf("%s is missing from the zone table", test.zoneID)
+			}
+
+			label, err := tz.Label(entry, test.now)
+			if err != nil {
+				t.Fatalf("Label(%s): %v", test.zoneID, err)
+			}
+
+			if label != test.want {
+				t.Errorf("Label(%s) = %q, want %q", test.zoneID, label, test.want)
+			}
+		})
+	}
+}
+
+func TestLabelRejectsUnknownZone(t *testing.T) {
+	entry := tz.Entry{ZoneID: "Europe/Nowhere", CityRU: "Город"}
+	if _, err := tz.Label(entry, time.Now()); err == nil {
+		t.Error("Label(Europe/Nowhere) succeeded, want error")
+	}
+}
+
 func TestCallbackFitsTelegramLimit(t *testing.T) {
 	for _, entry := range tz.All() {
 		callback := callbackPrefix + entry.ZoneID

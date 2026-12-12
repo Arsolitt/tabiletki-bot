@@ -24,6 +24,8 @@ import (
 func TestOnboardingByButton(t *testing.T) {
 	tb := newTestBot(t)
 	chat := int64(1002)
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	tb.nowFn = func() time.Time { return now }
 
 	tb.NewUser(chat)
 	tb.Do(tb.Say(chat, "привет"))
@@ -33,18 +35,34 @@ func TestOnboardingByButton(t *testing.T) {
 	}
 
 	zones := lastSent(t, tb)
-	if len(zones.Inline) != 5 {
-		t.Fatalf("zone keyboard rows = %d, want 5", len(zones.Inline))
+	if zones.Text != messages.CoreRU().OnboardIntro {
+		t.Fatalf("onboarding intro = %q, want %q", zones.Text, messages.CoreRU().OnboardIntro)
 	}
 
-	for row := range 4 {
-		if len(zones.Inline[row]) != 2 {
-			t.Fatalf("zone row %d has %d buttons, want 2", row, len(zones.Inline[row]))
+	if !strings.Contains(zones.Text, "часовой пояс") {
+		t.Fatalf("onboarding intro = %q, want a mention of the time zone", zones.Text)
+	}
+
+	popular := tz.Popular()
+	if len(zones.Inline) != len(popular)+1 {
+		t.Fatalf("zone keyboard rows = %d, want %d", len(zones.Inline), len(popular)+1)
+	}
+
+	for index, entry := range popular {
+		want, err := tz.Label(entry, now)
+		if err != nil {
+			t.Fatalf("label %s: %v", entry.ZoneID, err)
+		}
+
+		row := zones.Inline[index]
+		if len(row) != 1 || row[0].Text != want || row[0].CallbackData != messages.CBOnboardZone(entry.ZoneID) {
+			t.Fatalf("zone row %d = %+v, want %q", index, row, want)
 		}
 	}
 
-	if len(zones.Inline[4]) != 1 || zones.Inline[4][0].CallbackData != messages.CBOnboardZoneSearch() {
-		t.Fatalf("last zone row = %+v, want the other-city button", zones.Inline[4])
+	other := zones.Inline[len(popular)]
+	if len(other) != 1 || other[0].CallbackData != messages.CBOnboardZoneSearch() {
+		t.Fatalf("last zone row = %+v, want the other-city button", other)
 	}
 
 	tb.Do(tb.Press(chat, incomingMessageID, messages.CBOnboardZoneSearch()))
@@ -56,8 +74,13 @@ func TestOnboardingByButton(t *testing.T) {
 	tb.Do(tb.Say(chat, "Екатеринбург"))
 
 	results := lastSent(t, tb)
-	if !hasButton(results.Inline, messages.CBOnboardZone("Asia/Yekaterinburg")) {
+	found, ok := findButton(results.Inline, messages.CBOnboardZone("Asia/Yekaterinburg"))
+	if !ok {
 		t.Fatalf("search results %+v do not offer Yekaterinburg", results.Inline)
+	}
+
+	if want := "Екатеринбург (UTC +5)"; found.Text != want {
+		t.Fatalf("search result text = %q, want %q", found.Text, want)
 	}
 
 	tb.Do(tb.Press(chat, incomingMessageID, messages.CBOnboardZone("Asia/Yekaterinburg")))
@@ -377,6 +400,18 @@ func hasButton(rows [][]domain.Button, data string) bool {
 	}
 
 	return false
+}
+
+func findButton(rows [][]domain.Button, data string) (domain.Button, bool) {
+	for _, row := range rows {
+		for _, button := range row {
+			if button.CallbackData == data {
+				return button, true
+			}
+		}
+	}
+
+	return domain.Button{}, false
 }
 
 func waitFor(t *testing.T, check func() bool) {
