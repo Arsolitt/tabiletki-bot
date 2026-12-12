@@ -1,0 +1,15 @@
+.git
+.github
+.build
+bin
+dist
+specs
+*.db
+*.db-*
+.env
+.env.*
+.idea
+.vscode
+Makefile
+README.md
+LICENSE
