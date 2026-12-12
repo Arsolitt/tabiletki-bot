@@ -222,7 +222,7 @@ func (b *Bot) history(ctx context.Context, msg telego.Message) error {
 		return err
 	}
 
-	return b.sendMenu(ctx, chatID, b.historyText(entries, stats))
+	return b.sendHistory(ctx, chatID, b.historyText(entries, stats))
 }
 
 func (b *Bot) historyText(entries []domain.DayHistoryEntry, stats []domain.AdherenceStat) string {
